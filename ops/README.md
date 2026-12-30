@@ -12,8 +12,16 @@ transportul Forge este `~/.forge/fc <path> [curl-args...]`.
 
 ## Agent workflow and source handoff
 
+**Resume** · [Method 0.15 and Letopiseț](method-and-letopiset-2026-12-30.md)
+records adoption. Next, check live source freshness against the upstream
+observations and ship verified data fixes under the owner's separate authority.
+
 [AGENTS.md](../AGENTS.md) is canonical; [CLAUDE.md](../CLAUDE.md) explicitly
-imports it. Procedures remain in README → DEPLOY → ops. For non-trivial work,
+imports it. See [adoption and refresh](../docs/adoption.md) for the published
+pin, measuring window and local adaptations. Procedures remain in README →
+DEPLOY → ops. Update the resume line when focus changes. On entry, check
+branch, remote, dirty and outgoing work, authority and the next open step.
+For non-trivial work,
 use one concise dated `ops/` note linked from the relevant docs and Unreleased;
 the [13 September repair](agent-workflow-repair-evidence-2026-09-13.md) demonstrates
 the contract. Routine wording changes need only proportionate diff/link evidence.
@@ -30,7 +38,9 @@ the contract. Routine wording changes need only proportionate diff/link evidence
    and selected; the session todo is its view, not a second durable plan. Record
    unavailable mode honestly and honor planning-only requests until execution is
    authorized. Existing execution/Git authority needs no repeated approval.
-3. Before a behavior fix, demonstrate an independently failing test/evaluation of
+3. Before implementation, connect the affected contract, data path, browser
+   states and reader example. Apply [design review](#design-and-delivery-review)
+   when triggered. Before a behavior fix, demonstrate an independently failing test/evaluation of
    the intended contract. For documentation use direct document/link evaluation;
    do not add tests that merely pin prose. Extend an existing helper only for a
    demonstrated gap, with a regression first and its contract in the same commit.
@@ -40,7 +50,7 @@ the contract. Routine wording changes need only proportionate diff/link evidence
    with pipelines capture each needed status (`PIPESTATUS` immediately in Bash)
    and use `pipefail`. Wait for background work to finish; record timeouts/signals
    as incomplete or failed, never infer success from a log grep or plausible summary.
-5. When required by the task/risk, use an independent read-only reviewer. Supply
+5. Apply [delivery review](#design-and-delivery-review). Supply
    original acceptance, exact candidate/diff and evidence; name why delegation
    helps, repository, allowed actions/artifacts, integration/review owners,
    exclusive resources and stop conditions. Reviewer reports findings; maker
@@ -48,7 +58,8 @@ the contract. Routine wording changes need only proportionate diff/link evidence
    A child changing directory gains no authority over another project.
 6. Map accepted outcomes to diff and actual evidence, resolve findings, reconcile
    nearest docs/spec, note and CHANGELOG Unreleased, then choose a coherent
-   commit/push checkpoint through normal hooks. Inspect all outgoing work and
+   commit/push checkpoint through normal hooks. Check the staged changes with
+   `git diff --cached --check`. Inspect all outgoing work and
    actual push automation, including Forge Quick Deploy per [DEPLOY.md](../DEPLOY.md).
    Verify the exact remote ref/revision with `git ls-remote`, against local HEAD
    and the fetched tracking ref. If remote work changed, preserve and reconcile
@@ -57,6 +68,72 @@ the contract. Routine wording changes need only proportionate diff/link evidence
    recipient receipt and restore proof separate. Old proof retains its date/target;
    unperformed and accepted-unproven gates remain explicit.
 
+### Evidence for this monitor
+
+Follow a changed data point from source and observation time through parsing,
+SQLite, API and the visible state. For example, a bulletin from today or
+yesterday missing the observed Baziaș discharge is `unknown`. An older one
+remains `stale` even after a successful download. A forecast cannot fill that
+gap. For parsers, gates and state machines with broad input ranges, check
+invariants or controlled transformations alongside examples and bounded
+failures. Changing only a forecast must leave the observation unchanged.
+Exercise timeouts and stale fallbacks where relevant. Check units, sample
+age, delivery age, provenance and agreement between summary and detail against
+[API](../API.md) and [METODE](../METODE.md). For multi-step workflows trace
+actions, intermediate states and final readback, including the failed path.
+
+Limit parallel work to what verification, review and integration can absorb.
+For an urgent interruption record the reason, unfinished candidate, resources
+in use, earned proof, local-only files and precise resume step. For consequential
+decisions present alternatives, costs, unknowns and reversibility without
+preselecting an answer. Before a release name the rollback or forward-fix
+trigger and last known good identity. A mismatched SHA or readiness failure
+stops acceptance. Preserve the rollback and SQLite history. Reconfirm target
+and authority before recovery. Feed incidents back into the affected contract,
+negative checks and runbook. Leave reusable lessons beside their evidence.
+
+### Design and delivery review
+
+Classify by actual effect and touched paths. Check identity and access (S1),
+keys and secrets (S2), live operations, recovery and spend (S3), external
+input (S4), dependencies and build (S5), agent capability (S6), sensitive
+data and money (S7) and controls over checks or review (S8). Examples include
+`connectors.py` parsers (S4), host scripts and DEPLOY (S3), AGENTS and CLAUDE
+(S6) and gate rules here (S8). An incident fix always triggers review.
+
+- **Before dependent work**, get independent design review for new or wider
+  boundaries, entry points, permissions, credential or dependency sources,
+  agent capabilities or controls. Describe what changes, what can go wrong,
+  how to prevent it and how to tell. For S3, S8 and feedback loops map who
+  can act, what they control and what confirms the outcome. Consider omitted,
+  premature, misordered or prolonged actions and resulting losses. Turn
+  material cases into acceptance criteria and distinguishing negative checks.
+- **At delivery**, ordinary review checks the outcome and independently
+  searches for stale instructions, old names and versions, as the maker does.
+  Update current claims and keep dated history. Check for missed triggers,
+  incorrect review mode or tier. For triggered work assess the controls
+  against the final diff, failure evidence and repairs. Establish whether
+  and how a failure is reachable before assigning severity. Ordinary review can
+  cover the security questions for prose without secret, operational or
+  control effects. Use a separate fresh reviewer in parallel for triggered
+  code, configuration, dependencies, hooks, live operations, incident fixes,
+  credentials, policy controls and all loaded instructions. Omit the maker's
+  conclusions and assurances from that review brief.
+- Use the client's most capable model at high effort in fresh contexts,
+  without inherited conversation. Record role, client, model, effort and
+  limits. Reviewers read files and read-only Git only. No credentials,
+  network, scripts, tests or edits. A missing, failed, inherited or empty
+  review remains pending. Keep findings separate. Resolve with verified
+  fixes and fresh review of changes, reviewer-confirmed evidence against
+  a finding, a declined optional suggestion or an actual owner decision.
+  After three rounds with unresolved defects, stop and refer them to the
+  owner. Never publish a candidate with an open required finding.
+
+### Local verification
+
+Use focused feedback while editing. Before delivery compare the actual
+base and candidate, dependencies, toolchain, previous failures and remaining
+checks. Reuse only matching evidence. Unknown inputs require the full gate.
 The required local checks, from the repository root, are:
 
 ```bash
@@ -68,7 +145,7 @@ Also check changed Markdown targets/anchors, examples and applicable YAML.
 For Bash examples use `bash -n` without executing operations; Forge template
 directives need explicit parse-only substitution. Inspect effective
 `git config --show-origin --get core.hooksPath` and the actual hooks directory.
-At the dated repair checkpoint no active hooks were found: enforcement is manual,
+At the adoption checkpoint no active hooks were found: enforcement is manual,
 not automatic or hosted CI. Do not install a hook framework just for uniformity.
 There is no production build step. Passing document structure is not proof of the
 requested behavior or a completed review/release.
@@ -90,7 +167,12 @@ private/global settings, memory-write, deployment, paid-AI or live-operation gra
 
 ## Efectele comenzilor existente
 
-Acestea sunt comenzi de operare pe host, nu verificări de documentație.
+`npm run docs` apelează [letopiset.sh](letopiset.sh) și pornește cititorul
+comun pe loopback. Acceptă `--port N` și `--print-config` după `--`. Ultima
+opțiune verifică și portul, fără a lăsa serverul pornit. Dacă utilitarul
+lipsește, mesajul de instalare și ieșirea zero nu dovedesc pornirea.
+
+Comenzile de mai jos sunt pentru operarea pe host.
 Inspectați parserul și funcția `main` înainte de utilizare; niciuna nu are un
 gate generic `--write`.
 
@@ -104,7 +186,7 @@ gate generic `--write`.
 | `runtime_hygiene.py` | Citește presiunea hostului și scrie `--state-file` chiar fără `--alert`. `--test-alert` trimite un mesaj real, fără schimbarea stării incidentului. |
 | `source_freshness.py` | Citește aplicația pe loopback și scrie `--status-file`, inclusiv fără `--alert`. `--alert` trimite la probleme noi, repetă un set neschimbat după 7 zile și trimite o revenire; `--test-alert` trimite email real. |
 | `write_build_revision.py` | Scrie atomic `--output` din SHA-ul checkout-ului `--repository`, apoi apelează writer-ul canonic cu Node; scrie receipt-ul la rădăcina repo-ului. Eșecul oprește pregătirea release-ului. |
-| `write-release-receipt.mjs` | Copie canonică Ops, apelată de entrypoint-ul Python; scrie `.release-receipt.json` în rădăcina Git, îmbină artefactele aceleiași revizii și refuză lipsa reviziei. |
+| `write-release-receipt.mjs` | Copia Ops din 10 septembrie, apelată de entrypoint-ul Python. Scrie `.release-receipt.json` în rădăcina Git, îmbină artefactele aceleiași revizii și refuză lipsa reviziei. |
 | `verify_deploy.sh` | Verificare pe host: citiri locale/publice/off-box și workspace temporar 0700 cu cleanup; fără alertă sau schimbarea stării persistente. |
 
 Statusul implicit pentru backup/source freshness este
@@ -322,8 +404,10 @@ hook-ul este în `main()`.
 ### Receipt-ul release-ului
 
 [write-release-receipt.mjs](write-release-receipt.mjs) este copiat **verbatim**
-din `packages/fleet/kit/write-release-receipt.mjs` al checkout-ului Ops, fără
-port Python și fără pachete npm. El păstrează rădăcina Git, îmbină artefactele
+din `packages/fleet/kit/write-release-receipt.mjs` la revizia Ops
+`f604e0dfe9018680ff479f77e5322f240bc5fe4b`, fără port Python și fără
+pachete npm. Extensia ulterioară pentru `release.json` nu se aplică
+versiunilor semantice din Danube. Scriptul păstrează rădăcina Git, îmbină artefactele
 pentru aceeași revizie, pornește un receipt nou la altă revizie, consemnează
 explicit artefactele lipsă și refuză scrierea fără revizie.
 

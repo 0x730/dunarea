@@ -1,0 +1,7 @@
+{
+  "name": "danube",
+  "private": true,
+  "scripts": {
+    "docs": "bash ops/letopiset.sh"
+  }
+}

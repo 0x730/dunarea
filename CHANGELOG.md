@@ -6,14 +6,20 @@ codului lansat.
 
 ## Unreleased
 
+- documentația Monitorului Dunărea se deschide local cu `npm run docs` în
+  Letopiseț. [Metoda 0.15](docs/adoption.md) păstrează contractele API și de
+  calcul, planul și dovezile în notele datate din `ops/` și verificările
+  locale înainte de publicare. [Dovada adoptării](ops/method-and-letopiset-2026-12-30.md).
+
 - debitul INHGA de la Baziaș se citește și când buletinul îl scrie direct
   („a fost 1600 m³/s”, din 25 septembrie), în locul formei „la valoarea de”;
   pagina afișa „Buletinul INHGA nu a putut fi citit”. Diagnoza se oprește la
   fraza ei, deci nu mai preia valoarea din fraza de prognoză sau din fraza
   următoare; tendința `staționar` și „în ușoară creștere/scădere” sunt citite,
   iar variantele „ȋ” și „ӑ” chirilic sunt normalizate. Un buletin datat fără
-  debit extras este observație `unknown`, nu `fresh`, și e afișat ca valoare
-  lipsă. Arhiva zilnică se completează la fiecare ciclu de mentenanță (ultimele
+  debit extras este `unknown` dacă e de azi sau de ieri. Un buletin mai vechi
+  rămâne `stale`. Interfața indică lipsa valorii.
+  Arhiva zilnică se completează la fiecare ciclu de mentenanță (ultimele
   14 zile), iar zilele eșuate se reîncearcă, în loc să rămână goluri până la un
   warmup complet;
 - monitorul de prospețime ține minte ce a alertat: e-mail la probleme noi,

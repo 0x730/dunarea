@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "name": "Monitor Dunărea",
+  "slug": "danube",
+  "description": "Sursele Dunării, metodele de calcul, contractul API și operarea monitorului.",
+  "structureNotes": {
+    "spec-dir": "API.md and METODE.md define the contracts. DEPLOY.md owns releases.",
+    "pm-current": "Resume from ops/README.md and the linked dated note.",
+    "pm-history": "CHANGELOG.md links the dated evidence in ops/.",
+    "pm-kanban": "This project uses dated notes without a board.",
+    "pm-timeline": "The active note holds the plan. There is no generated timeline.",
+    "pm-tasks-template": "The agent workflow in ops/README.md defines the record.",
+    "task-cards": "Danube records acceptance and evidence directly in ops/ notes.",
+    "acceptance-paths": "Review by class and local controls in ops/README.md. No paths engine."
+  }
+}

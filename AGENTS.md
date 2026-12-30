@@ -3,8 +3,15 @@
 This checkout is the Python/SQLite Monitor Dunărea (`0x730/dunarea`, branch
 `main`). Start with [README.md](README.md), then [DEPLOY.md](DEPLOY.md) and
 [ops/README.md](ops/README.md). Keep this documentation structure: there is no
-local PM/card framework to import. Record documentation adoption in an `ops/`
-dated evidence note and the existing `CHANGELOG.md` Unreleased section.
+local PM/card framework to import. Resume at the current note in ops/README.
+Record documentation adoption in a dated `ops/` note and CHANGELOG Unreleased.
+
+Use the [Danube Method and Letopiseț record](docs/adoption.md). On
+`refresh governance` (also `0x730-refresh`, `bring adoption`, `check adoption`,
+`governance-refresh`), read the published Ops `0x730/spec/prompts/governance-refresh/`
+README and catalog at one verified pin. Apply eligible qualified changes under
+the local window, review and authority rules. Retain adaptations and proof.
+Ops stays read-only. No report or approval returns to Ops.
 
 Use ICE (Intent, Context, Expectations) → Spec/contract → durable Plan →
 independently failing test/evaluation → implementation → verification →
@@ -78,8 +85,10 @@ Node, Git and Bash; its JS gate is already included. Report the OpenSSL-dependen
 skip when applicable. Inspect effective hooks and describe manual enforcement
 honestly. Record candidate identity, exact exits, failures/skips/retries, review
 findings and unperformed stages in the dated note. Root owns the single test and
-generated-output lane; independent reviewers read the acceptance, exact diff and
-evidence, report findings, and do not edit. Maker fixes and reruns affected checks.
+generated-output lane. Use fresh independent read-only reviewers as specified
+in [the local review rules](ops/README.md#design-and-delivery-review), including
+design review before widening a boundary and separate delivery review for
+agent instructions, code or controls. Maker fixes and reruns affected checks.
 Use direct document evaluation for wording; do not add tests merely pinning prose.
 There is no production build step or hosted CI gate here. Do not run live alert,
 backup, prune, or recovery commands

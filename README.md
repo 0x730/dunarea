@@ -5,6 +5,25 @@ oficiale despre Dunăre, de la Ingolstadt (Germania) până la Sulina — și sp
 pentru fiecare valoare, dacă e **măsurată**, **model/estimare**, **calculată** sau
 **nepublicată în sursele revizuite**.
 
+## Documentație locală
+
+[Metodele de calcul](METODE.md), [contractul API](API.md) și
+[modul de lucru al proiectului](docs/adoption.md) se pot citi direct în Git.
+Pentru navigare și căutare în **Letopiseț**, din rădăcina proiectului, cu
+utilitarul comun disponibil în PATH sau indicat prin `LETOPISET_BIN`:
+
+```bash
+npm run docs
+```
+
+Deschideți adresa locală afișată în terminal și alegeți **Structure check**.
+Pentru alt port folosiți `npm run docs -- --port 5097`. Opriți cu Ctrl+C.
+Verificarea fără server se face cu `letopiset check . --json` dacă utilitarul
+este în PATH. Nu e nevoie de `npm install`. Comanda pornește doar cititorul
+local. Aplicația Python, cache-ul SQLite și analiza AI rămân independente.
+Pentru procedurile din `ops/` folosiți [indexul din checkout](ops/README.md)
+sau [exemplarul publicat pe GitHub](https://github.com/0x730/dunarea/blob/main/ops/README.md).
+
 ## Producție
 
 Pentru operare, începeți cu [DEPLOY.md](DEPLOY.md), apoi cu inventarul de
@@ -419,6 +438,7 @@ analiza_ai.py    stratul opțional de interpretare LLM (manual, niciodată din H
 static/          frontend (HTML/CSS/JS + ECharts vendorizat, cu SRI)
 tests/           suita de teste fără rețea
 ops/             backup verificat și verificarea posturii de deploy
+docs/adoption.md modul de lucru și cititorul local Letopiseț
 cache.db         cache local + arhiva zilnică (generat la rulare)
 ```
 

@@ -126,7 +126,7 @@ python3 /home/dunarea/dunarea.info/current/ops/prune_releases.py \
 
 Entrypoint-ul versionat `ops/write_build_revision.py` scrie acum și
 `.release-receipt.json` la rădăcina release-ului, apelând cu `node` copia
-canonică [ops/write-release-receipt.mjs](ops/write-release-receipt.mjs).
+Ops din 10 septembrie [ops/write-release-receipt.mjs](ops/write-release-receipt.mjs).
 Scriptul stocat în Forge păstrează aceeași comandă. Node este o cerință a
 pregătirii release-ului și a testelor de receipt; `/usr/bin/node` v22.23.2 a
 fost verificat ca utilizator `dunarea` la 10 septembrie 2026. Runtime-ul Python
