@@ -630,6 +630,7 @@ a:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-ra
    card de 308px). Aceleași rânduri devin fișe, cu eticheta coloanei luată din
    `data-label` — același tipar folosit deja pentru `table.trans`. */
 @media (max-width: 640px) {
+  table.stack-mobile { min-width: 0; }
   table.stack-mobile,
   table.stack-mobile tbody,
   table.stack-mobile tr,

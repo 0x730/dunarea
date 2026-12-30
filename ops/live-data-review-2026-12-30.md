@@ -256,3 +256,93 @@ against the adoption commit. Full suite exit 0 with 209 tests in
 26.678 s and no skips. JS syntax, both diff checks and documentation
 checks passed (exit 0). Hold delivery until independent verification of
 the corrections closes both findings.
+
+## v1.1.3 delivery and live findings
+
+Fresh independent Codex verification closed both third-review findings.
+Ordinary and controls reviewers separately verified the repair and full
+staged diff SHA-256 `de5ef5e4ff89a25121005073ad1fbd440db5fcde956cf6cef32d24cc7249779b`.
+Same high effort and read-only limits as above. Zero unresolved required
+findings before delivery.
+
+- Forge site 3331936, repository, branch, script, process and four
+  dedicated jobs matched. Quick Deploy and automatic sourcing off,
+  zero GitHub workflows. Git checks, commit, tag and atomic push exited 0.
+  The last shell comparison in the readback failed (exit 2, tab split
+  the operands). Repeated only the readback with parsed ref pairs (exit 0).
+  Local, tracking, remote main and peeled tag matched
+  `19231162badcb61738e2385525d272fd78719f9f`, annotated tag object
+  `c1e36160a869c737cc41af50cb5058090b303dc2`. Clean checkout.
+- One explicit Forge deployment **87078793**, queued, deploying, finished
+  08:03:44–08:03:58 UTC, same SHA. Separate log readback showed the
+  receipt before 209 passing tests in 4.802 s, process restart, active
+  87078793 and previous 78624979 retained. Host checkout, build file,
+  receipt, loopback and public health matched. Report age initially null,
+  then 3.8 s at uptime 30.5 s. Warmup true. Forge and SSH checks exited 0.
+- Host `ops/verify_deploy.sh` per DEPLOY §8 exited 0 with 23 passes,
+  no failures and four warnings. UFW state unreadable as the site user.
+  Three schedules invisible in that crontab. The dedicated Forge records
+  matched. Local integrity and authenticated off-site check passed.
+  No recovery, mail test or private configuration change.
+- A default Python static request returned 403 (exit 1). The curl comparison
+  found extra HTML bytes (exit 1). The only addition was a `cdn-cgi`
+  script at the closing body. The remaining page, JS and CSS matched
+  the tag byte for byte (exit 0).
+- Initial report had 22 sections without section errors, snow only.
+  First desktop showed one layer. The immediate second browser hit
+  the edge 429 limit (combined exit 1). Soil recovered independently
+  at 08:05:31 UTC. Separate retries showed both 750 × 455 images,
+  29 and 27 December. Both rendered 5,000 m³/s, the verified SNN
+  schedule, no recent ANAR bulletin and expired satellite delivery.
+  No pending requests failed or panel errors appeared on these retries.
+  Desktop passed the seven views (exit 0). Phone failed the width check
+  on România (exit 1, 731 px overflow at 390 px).
+- No-alert scratch monitor at 08:08 UTC, timeout 90 s, returned 1 for
+  stale data across 16 endpoints. Zero failed checks. Same three late
+  gauges and two satellite fallbacks. At this point no scheduled
+  maintenance cycle had run on this process.
+
+## Mobile correction, ICE and plan
+
+Keep the România view readable on phones. The existing CSS contract states
+that operational history rows become labelled cards through 640 px, with
+wider tables retaining their own scrolling. The 1,080 px minimum existed
+in v1.1.2. The 390 px live check reproduced it on v1.1.3. Preserve the
+labels, source links, data and desktop table. Avoid hiding clipped text.
+
+Root owns tests, generated output, deployment and integration. Reproduce
+offline using the browser, public România response and existing renderer.
+Check the breakpoint on both sides, a narrow phone and desktop. Limit
+changes to CSS, version and release documentation. No new boundary,
+dependency, endpoint, configuration or provider change. Existing S3
+release procedure and prior design apply. Use independent ordinary and
+controls delivery review for this live issue. Full local checks, reviewed
+push and explicit deployment as above. Use the next available patch
+v1.1.4 and preserve the original tags. Last working reference is 87078793
+for source and desktop behavior, with the mobile defect documented.
+Stop on mismatched identity, failed gate or readiness regression. Verify
+the public assets, live endpoints, desktop, phone and the first scheduled
+cycle on the final release.
+
+The v1.1.3 snapshot returned the previous copy marked refreshing at 339 s,
+then a fresh copy generated at 08:10:11 UTC with both layers, no bulletin
+and 22 sections without section errors (curl checks exit 0).
+
+Isolated Chromium loaded the local page, styles and România renderer with
+the public response, without starting a service. The initial evaluation
+exited 1. Document width was 1,121 px at 320, 360, 375, 390, 430 and
+640 px. Resetting only the operational table minimum still failed (exit 1).
+The tributary observation table kept a second minimum of 1,040 px.
+Apply the reset to the shared stacked table layout inside the existing
+mobile media query. With that rule the browser exited 0 at all six phone
+widths plus 641, 768, 900, 1,024 and 1,440 px. On phones both tables
+matched the inner card width, all 65 labels and ten history links remained,
+and zero data cells overflowed. Above 640 px the two desktop minimums and
+scroll containers remained. No global clipping.
+
+Five files excluding this note, staged SHA-256
+`659de0a3a23a9f88d2868cb96e3d8fb423af549684e2f8503adeaeb88159acb9`
+against v1.1.3. The full local suite exited 0 with 209 tests in 32.361 s
+and no skips. Both diff checks, label comparison and documentation checks
+exited 0 (three Markdown files, 44 links, six shell examples, no changed
+YAML). No active hooks. v1.1.4 review, delivery and readback pending.

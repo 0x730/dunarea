@@ -69,6 +69,13 @@ codului lansat.
 - testele acoperă limitele de ștergere, dry-run-ul, release-ul activ, pragurile,
   escaladarea, re-alertarea, histerezisul și starea locală owner-only.
 
+## [v1.1.4](https://github.com/0x730/dunarea/tree/v1.1.4) — 2026-12-30
+
+- În pagina România, [istoricul CNE Cernavodă și debitele afluenților](ops/live-data-review-2026-12-30.md#mobile-correction-ice-and-plan)
+  încap pe ecranul telefonului. Până la 640 px, fișele cu etichete și
+  surse folosesc lățimea disponibilă. Pe ecranele mai mari se păstrează
+  tabelul cu derulare proprie.
+
 ## [v1.1.3](https://github.com/0x730/dunarea/tree/v1.1.3) — 2026-12-30
 
 - [Verificarea surselor din 30 decembrie](ops/live-data-review-2026-12-30.md)
