@@ -243,14 +243,12 @@ SNN_FRESH_MAX_AGE_DAYS = 3
 def _snn_accepted(snn_status, snn_stale, as_of=None):
     """Raportul SNN poate fi citat ca stare CURENTĂ a unităților.
 
-    `status_fresh` e calculat de conector la momentul preluării și îngheață în
-    cache: dacă sursa cade, un raport vechi de săptămâni continuă să se declare
-    proaspăt. Recalculăm din data raportului și cerem explicit ca payload-ul să
-    nu fie servit din cache expirat.
+    Recalculăm din data raportului la compunerea verdictului. Un program
+    anunțat nu confirmă realizarea evenimentului.
     """
     if not snn_status.get("status_available") or snn_status.get("needs_review"):
         return False
-    if snn_stale:
+    if snn_stale or snn_status.get("schedule_only"):
         return False
     published = _iso_date(snn_status.get("date"))
     if published is None:
@@ -760,6 +758,30 @@ def _tributary_model_context(source, generated_on):
     }
 
 
+ANAR_MISSING = ("gradul curent de umplere și volumele utile ale acumulărilor, "
+                "într-o serie națională comparabilă")
+ANAR_INCOMPLETE = ("ANAR oferă context curent despre acumulări și restricții, dar nu publică "
+                   "în comunicatul ingerat simultan coeficientul de umplere și volumul util național")
+
+
+def update_water_delivery(report, water):
+    """Un raport reținut peste miezul nopții poate depăși limita ANAR."""
+    out = {**report, "water_resources": water}
+    claims = []
+    for claim in report["claims"]:
+        if claim["key"] == "romania_scope":
+            claim = {**claim, "evidence": {**claim["evidence"], "anar_water_resources": water}}
+            if not water["current"] and "conclusion_without_anar" in claim:
+                claim["conclusion"] = claim["conclusion_without_anar"]
+        claims.append(claim)
+    out["claims"] = claims
+    if not water["current"]:
+        other = [item for item in report["missing_for_national_verdict"]
+                 if item not in (ANAR_MISSING, ANAR_INCOMPLETE)]
+        out["missing_for_national_verdict"] = [ANAR_MISSING, *other]
+    return out
+
+
 def build_report(stats, archive, afdj, inhga, sen, snn, as_of=None,
                  tributaries=None, tributary_observations=None,
                  tributary_model_climatology=None, water_resources=None,
@@ -925,6 +947,7 @@ def build_report(stats, archive, afdj, inhga, sen, snn, as_of=None,
     else:
         ro_status = "mixed"
         ro_text = "Semnalul de precipitații din România este mixt și nu susține o etichetă națională unică."
+    without_anar = ro_text
     anar_current = bool(water_resources.get("available") and
                         water_resources.get("current"))
     anar_reservoirs = water_resources.get("reservoirs") or {}
@@ -954,6 +977,9 @@ def build_report(stats, archive, afdj, inhga, sen, snn, as_of=None,
         rain_evidence,
         "INHGA oferă prognoze în benzi; DanubeHIS aduce numai cinci secțiuni măsurate parțiale; percentilele afluenților sunt GloFAS față de istoricul propriului model, nu climatologie măsurată; ERA5 rămâne reanaliză în patru puncte-proxy; ANAR este context oficial, nu serie zilnică omogenă."))
 
+    if ro_text != without_anar:
+        claims[-1]["conclusion_without_anar"] = without_anar
+
     snn_status = snn.get("data", snn) if snn else {}
     snn_stale = bool(snn.get("stale")) if snn and "data" in snn else False
     nuclear = _number(sen.get("nuclear_mw"))
@@ -963,12 +989,14 @@ def build_report(stats, archive, afdj, inhga, sen, snn, as_of=None,
                        else "aproximativ o unitate" if nuclear is not None and 400 <= nuclear <= 900
                        else "aproape zero" if nuclear is not None and nuclear < 150
                        else "stare intermediară sau neclară")
+    snn_accepted = _snn_accepted(snn_status, snn_stale, generated_on)
     energy_evidence = {
         "snn_report_date": snn_status.get("date"),
         "snn_report_url": (snn_status.get("latest_report") or {}).get("url"),
         "snn_report_title": (snn_status.get("latest_report") or {}).get("title"),
         "snn_pdf_sha256": snn_status.get("pdf_sha256"),
-        "snn_status_fresh": snn_status.get("status_fresh"),
+        "snn_status_fresh": snn_accepted,
+        "snn_schedule_only": bool(snn_status.get("schedule_only")),
         "snn_needs_review": snn_status.get("needs_review"),
         "snn_stale_cache": snn_stale,
         "u1": snn_status.get("u1"), "u2": snn_status.get("u2"),
@@ -982,13 +1010,15 @@ def build_report(stats, archive, afdj, inhga, sen, snn, as_of=None,
         "history": sen_history,
         "market": energy_market,
     }
-    snn_accepted = _snn_accepted(snn_status, snn_stale, generated_on)
     stopped_for_water = (snn_accepted and snn_status.get("water_related")
                          and "oprit" in (snn_status.get("u1") or "").lower())
     if stopped_for_water:
         cne_status = "confirmed"
         cne_text = ("Există o consecință energetică reală: SNN raportează U1 oprită din cauza "
                     f"parametrilor legați de apă, iar SEN arată {unit_equivalent} nucleară în producție.")
+    elif snn_status.get("schedule_only"):
+        cne_status = "insufficient"
+        cne_text = "Raportul SNN anunță o reconectare programată. Starea actuală a unităților rămâne neconfirmată."
     elif not snn_accepted:
         cne_status = "insufficient"
         cne_text = "Starea CNE nu poate fi afirmată curent: raportul SNN este nou, vechi sau servit din cache stale."
@@ -1070,12 +1100,7 @@ def build_report(stats, archive, afdj, inhga, sen, snn, as_of=None,
                           anar_reservoirs.get("fill_pct") is not None and
                           anar_reservoirs.get("volume_billion_m3") is not None)
     if not reservoir_complete:
-        if anar_current:
-            missing.append(
-                "ANAR oferă context curent despre acumulări și restricții, dar nu publică în comunicatul ingerat simultan coeficientul de umplere și volumul util național")
-        else:
-            missing.append(
-                "gradul curent de umplere și volumele utile ale acumulărilor, într-o serie națională comparabilă")
+        missing.append(ANAR_INCOMPLETE if anar_current else ANAR_MISSING)
     missing.append(
         "debite măsurate aproape de confluență pentru toate cele nouă sisteme; cele cinci secțiuni DanubeHIS integrate au acoperire parțială")
     missing.append(

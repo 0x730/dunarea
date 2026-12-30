@@ -30,9 +30,9 @@ BAL_START = 2015       # referința pentru bilanțul Baziaș→Gruia
 # valorilor zilnice), zăpada e raportată în cm, streak-ul numără zile
 # calendaristice, bilanțul km³ refuză anii incompleți, iar percentilele cer un
 # minim de eșantioane. Rezultatele vechi nu mai sunt comparabile.
-REPORT_CACHE_KEY = "anomalii_report:v13"
+REPORT_CACHE_KEY = "anomalii_report:v14"
 STATS_CACHE_KEY = "statistici:v7"
-BUDGET_CACHE_KEY = "bilant_apa:v6"
+BUDGET_CACHE_KEY = "bilant_apa:v7"
 # Variație săptămânală a modelului de la care o ruptură INHGA↔model, cu
 # măsurătoarea mișcată în același sens, e prezentată drept posibil tranzitorie
 # (undă de debit). Limita e inclusivă. Nu schimbă verdictul și nici pragul z.
@@ -868,20 +868,21 @@ def satellite_check():
     adevăr” și nici validare a debitului derivat/modelat.
     """
     h = C.hydroweb_danube()
-    data = h.get("data") if isinstance(h, dict) and "data" in h else h
+    data = _d(h, "hydroweb")
     if not data or not data.get("activ", True):
         raise RuntimeError(data.get("motiv", "hydroweb inactiv") if data else "hydroweb inactiv")
     eligible = [s for s in data["statii"] if s.get("eligibila_detector")]
     excluded = [s for s in data["statii"] if not s.get("eligibila_detector")]
     pcts = [s["percentila_lunii"] for s in eligible]
     segments = sorted({s.get("segment") for s in eligible if s.get("segment")})
-    sufficient = len(pcts) >= 6 and len(segments) >= 3
+    sufficient = not h.get("stale") and len(pcts) >= 6 and len(segments) >= 3
     med = round(median(pcts), 1) if pcts else None
     sub10 = sum(1 for p in pcts if p < 10)
     return {
         "status": "shadow_coerent" if sufficient and med <= 15 else
                   "shadow_fara_semnal" if sufficient else "insuficient",
         "poate_sustine_context": sufficient,
+        "delivery_stale": bool(h.get("stale")),
         "statii": len(pcts), "statii_total": len(data["statii"]),
         "statii_excluse": len(excluded), "segmente": segments,
         "acoperire_km": data.get("acoperire_km"),
@@ -1175,9 +1176,9 @@ def water_budget():
     grace = None
     try:
         g = C.hydroweb_gravimetry()
-        data = g.get("data") if isinstance(g, dict) and "data" in g else g
+        data = _d(g, "gravimetrie")
         if data and data.get("activ", True) and data.get("ultima"):
-            grace = {**data["ultima"],
+            grace = {**data["ultima"], "stale": bool(g.get("stale")),
                      "ani_mai_seci": data.get("ani_mai_seci_aceeasi_luna"),
                      "ani_comparati": data.get("ani_comparati")}
     except Exception:

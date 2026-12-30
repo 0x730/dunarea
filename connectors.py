@@ -601,19 +601,24 @@ def _ssl_context_for(url):
     return ctx
 
 
-def http_get(url, timeout=25, binary=False, max_bytes=None):
+def http_get(url, timeout=25, binary=False, max_bytes=None, *, same_host=False):
     _throttle(url)
     limit = max_bytes if max_bytes is not None else (
         MAX_BINARY_BYTES if binary else MAX_TEXT_BYTES)
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=timeout,
-                                context=_ssl_context_for(url)) as resp:
+    if same_host:
+        opener = urllib.request.build_opener(
+            _SameHostRedirect(urllib.parse.urlparse(url).hostname))
+        response = opener.open(req, timeout=timeout)
+    else:
+        response = urllib.request.urlopen(req, timeout=timeout, context=_ssl_context_for(url))
+    with response as resp:
         raw = _read_bounded(resp, limit)
     return raw if binary else raw.decode("utf-8", errors="replace")
 
 
-def http_json(url, timeout=25, max_bytes=None):
-    return json.loads(http_get(url, timeout=timeout, max_bytes=max_bytes))
+def http_json(url, timeout=25, max_bytes=None, *, same_host=False):
+    return json.loads(http_get(url, timeout=timeout, max_bytes=max_bytes, same_host=same_host))
 
 
 def _validated_https_url(url, allowed_hosts):
@@ -2247,6 +2252,7 @@ ANAR_MANAGEMENT_URL = ("https://rowater.ro/activitatea-institutiei/"
                        "departamente/managementul-situatiilor-de-urgenta/")
 ANAR_LOOKBACK_DAYS = 120
 ANAR_CURRENT_MAX_AGE_DAYS = 14
+ANAR_PAGE_SIZE = 100
 
 
 def _normal_text(value):
@@ -2267,15 +2273,52 @@ def _anar_number(pattern, text):
     return _num(raw)
 
 
+def _anar_supply(text):
+    """Acceptă o singură evaluare, în propoziția națională întreagă."""
+    normalized = _normal_text(text)
+    if len(re.findall(r"\b(?:in)?suficient\w*\b", normalized)) != 1:
+        return None
+    # O virgulă poate ascunde o condiție sau o limitare locală. Începem
+    # numai la început de frază, inclusiv pentru formularea din 28 iulie.
+    match = re.search(
+        r"(?:^|\.\s+)"
+        r"(?:nu sunt impuse restrictii in ceea ce priveste "
+        r"alimentarea cu apa a populatiei, )?"
+        r"(?:coeficientul de umplere )?in principalele 40 de lacuri, "
+        r"(?:rezervele de apa sunt in scadere, (?:dar|iar) )?"
+        r"(?:volumul|rezervele) de apa "
+        r"(?P<verb>(?:nu (?:mai )?)?(?:este|e|sunt)|nefiind|fiind) "
+        r"(?:inca )?(?P<insufficient>in)?suficiente?"
+        r"(?: pentru (?:alimentarea (?:in sistem centralizat|centralizata)|"
+        r"asigurarea fara restrictii a alimentarii cu apa in sistem centralizat))?"
+        r"(?=\.(?:\s|$)|$)", normalized)
+    if not match:
+        return None
+    negated = match["verb"].startswith(("nu ", "nefiind"))
+    if negated and match["insufficient"]:
+        return None
+    return not negated and not match["insufficient"]
+
+
 def _parse_anar_water_resources_posts(posts, today=None):
     """Alege ultimul comunicat național relevant și extrage numai afirmații
     explicite. Absența unei cifre rămâne ``None``; nu o completăm dintr-un
     comunicat mai vechi."""
     today = today or date.today()
     candidates = []
-    for post in posts or []:
-        rendered = ((post.get("content") or {}).get("rendered") or "")
-        title = ((post.get("title") or {}).get("rendered") or "")
+    if not isinstance(posts, list):
+        raise RuntimeError("lista de comunicate ANAR nu a putut fi verificată")
+    for post in posts:
+        try:
+            rendered = post["content"]["rendered"]
+            title = post["title"]["rendered"]
+            published = date.fromisoformat(post["date"][:10])
+            if not isinstance(rendered, str) or not isinstance(title, str):
+                raise ValueError
+        except (KeyError, TypeError, ValueError) as exc:
+            raise RuntimeError("format de comunicat ANAR necunoscut") from exc
+        if not 0 <= (today - published).days <= ANAR_LOOKBACK_DAYS:
+            continue
         text = re.sub(r"\s+", " ", _strip_tags(rendered)).strip()
         normalized = _normal_text(f"{title} {text}")
         score = 0
@@ -2294,22 +2337,20 @@ def _parse_anar_water_resources_posts(posts, today=None):
                     ("dunarii" in normalized and "restrictii" in normalized))
         if score < 4 or not national:
             continue
-        try:
-            published = date.fromisoformat((post.get("date") or "")[:10])
-        except ValueError:
-            continue
         candidates.append((published, score, post, text, normalized))
 
     if not candidates:
+        if len(posts) >= ANAR_PAGE_SIZE:
+            raise RuntimeError("lista ANAR poate fi incompletă")
         return {
-            "available": False, "current": False,
-            "reason": "nu a fost identificat un comunicat ANAR național relevant în fereastra verificată",
+            "available": False, "current": False, "status": "no_bulletin",
+            "reason": f"nu am găsit un comunicat național relevant în ultimele {ANAR_LOOKBACK_DAYS} de zile",
             "source_url": ANAR_MANAGEMENT_URL,
         }
 
     published, _, post, text, normalized = max(candidates,
                                                 key=lambda item: (item[0], item[1]))
-    age = max(0, (today - published).days)
+    age = (today - published).days
     fill_pct = _anar_number(
         r"coeficient(?:ul)?\s+de\s+umplere.{0,140}?([\d]+(?:[.,]\d+)?)\s*%", text)
     volume_billion_m3 = _anar_number(
@@ -2325,12 +2366,6 @@ def _parse_anar_water_resources_posts(posts, today=None):
         drinking_restrictions = False
     elif re.search(r"restrict.{0,80}alimentarea\s+cu\s+ap.{0,30}popula", normalized):
         drinking_restrictions = True
-
-    reservoirs_sufficient = None
-    if re.search(r"volum(?:ul)?\s+de\s+ap.{0,100}suficient", normalized):
-        reservoirs_sufficient = True
-    elif re.search(r"rezerve(?:le)?\s+de\s+ap.{0,80}(?:insuficient|in scadere)", normalized):
-        reservoirs_sufficient = False
 
     restrictions = []
     for sentence in re.split(r"(?<=[.!?])\s+", text):
@@ -2354,7 +2389,7 @@ def _parse_anar_water_resources_posts(posts, today=None):
             "count": int(reservoir_count) if reservoir_count is not None else None,
             "fill_pct": fill_pct,
             "volume_billion_m3": volume_billion_m3,
-            "sufficient_for_centralized_supply": reservoirs_sufficient,
+            "sufficient_for_centralized_supply": _anar_supply(text),
         },
         "restrictions": {
             "drinking_water": drinking_restrictions,
@@ -2375,29 +2410,34 @@ def anar_water_resources():
     def fetch():
         start = (date.today() - timedelta(days=ANAR_LOOKBACK_DAYS)).isoformat()
         query = urllib.parse.urlencode({
-            "after": f"{start}T00:00:00", "per_page": 100,
+            "after": f"{start}T00:00:00", "per_page": ANAR_PAGE_SIZE,
             "orderby": "date", "order": "desc",
             "_fields": "id,date,link,title,content",
         })
-        posts = http_json(f"{ANAR_POSTS_URL}?{query}", timeout=45)
+        posts = http_json(f"{ANAR_POSTS_URL}?{query}", timeout=30, same_host=True)
         parsed = _parse_anar_water_resources_posts(posts)
-        if not parsed.get("available"):
-            raise RuntimeError(parsed.get("reason") or "comunicat ANAR relevant negăsit")
-        daily_snapshot("anar_resources", parsed)
+        if parsed["available"]:
+            daily_snapshot("anar_resources", parsed)
         return parsed
 
-    result = cached("anar:water-resources:v1", 3 * 3600, fetch)
-    data = dict(result["data"])
+    result = cached("anar:water-resources:v2", 3 * 3600, fetch)
+    return {**result, "data": anar_at_delivery(result["data"], result["stale"])}
+
+
+def anar_at_delivery(water, stale):
+    """Recalculează și când comunicatul a rămas în raportul România."""
+    data = dict(water)
     try:
-        age = max(0, (date.today() - date.fromisoformat(data["published"])).days)
+        age = (date.today() - date.fromisoformat(data["published"])).days
     except (KeyError, TypeError, ValueError):
         age = None
-    data["age_days"] = age
-    data["current"] = age is not None and age <= ANAR_CURRENT_MAX_AGE_DAYS
-    data["status"] = "current_context" if data["current"] else "historical_only"
-    data["delivery_stale"] = bool(result.get("stale"))
-    result["data"] = data
-    return result
+    data["delivery_stale"] = bool(stale or data.get("delivery_stale") or data.get("stale"))
+    data["age_days"] = age if age is not None and age >= 0 else None
+    data["current"] = (bool(data.get("available")) and not data["delivery_stale"]
+                       and age is not None and 0 <= age <= ANAR_CURRENT_MAX_AGE_DAYS)
+    if data.get("available"):
+        data["status"] = "current_context" if data["current"] else "historical_only"
+    return data
 
 
 # Starea Sistemului Energetic Național, JSON public, fără cont.
@@ -2911,6 +2951,16 @@ def sen_market_context():
 
 SNN_CURRENT_REPORTS_URL = "https://nuclearelectrica.ro/ir/rapoarte-curente/"
 SNN_AUDITED_CERNAVODA_REPORTS = {
+    "RC-U1-decalare.pdf": {
+        "date": "2026-11-11",
+        "sha256": "c6eb9f08caf347e812dc0a43c2a8d4c5ce9277dacb1a2dc2d7aa06c91922544c",
+        "schedule_only": True,
+        "u1": "reconectare programată pentru 13 noiembrie 2026",
+        "u2": None,
+        "u1_cause": "prelungirea lucrărilor de remediere",
+        "water_related": None,
+        "note": "Raportul anunță noul program. Realizarea reconectării rămâne neconfirmată.",
+    },
     "RC-Status-Update-U2-bvb.pdf": {
         "date": "2026-08-04",
         "sha256": "786f7df06ba8f4dcfeb2b05661b6e98b4ebf1d0149a220e31740983d581de16f",
@@ -2965,14 +3015,13 @@ def _parse_snn_cernavoda_reports(page):
             r'<a\s+[^>]*href=["\'](https://nuclearelectrica\.ro/[^"\']+\.pdf)["\'][^>]*>(.*?)</a>',
             page, re.S | re.I):
         title = _strip_tags(label).strip()
-        normalized = title.lower().replace("ă", "a").replace("â", "a")
-        if "/2026/" not in href:
-            continue
+        normalized = " ".join(_normal_text(title).split())
         if not ("cernavod" in normalized or
                 re.search(r"unitat(?:ea|ii)\s*[12]\b", normalized)):
             continue
         if not any(term in normalized for term in (
-                "oprir", "reconect", "deconect", "ramane conectat",
+                "oprir", "oprit", "reconect", "deconect", "ramane conectat",
+                "sincroniz", "pornir",
                 "functione", "capacitate nominal", "nivel", "debit dun")):
             continue
         filename = urllib.parse.unquote(urllib.parse.urlparse(href).path.rsplit("/", 1)[-1])
@@ -2989,7 +3038,7 @@ def _parse_snn_cernavoda_reports(page):
 
 def snn_cernavoda_status():
     def fetch():
-        page = http_get(SNN_CURRENT_REPORTS_URL, timeout=25)
+        page = http_get(SNN_CURRENT_REPORTS_URL, timeout=25, same_host=True)
         reports = _parse_snn_cernavoda_reports(page)
         if not reports:
             raise RuntimeError("nu găsesc rapoarte Cernavodă în lista SNN")
@@ -3006,7 +3055,7 @@ def snn_cernavoda_status():
                 "recent_reports": reports[:6],
             }
         try:
-            raw = http_get(latest["url"], timeout=25, binary=True)
+            raw = http_get(latest["url"], timeout=25, binary=True, same_host=True)
             actual_sha256 = hashlib.sha256(raw).hexdigest()
         except Exception:
             return {
@@ -3027,20 +3076,24 @@ def snn_cernavoda_status():
                 "reason": "Conținutul PDF-ului SNN s-a schimbat la același URL; necesită reverificare.",
                 "recent_reports": reports[:6],
             }
-        age_days = max(0, (date.today() - date.fromisoformat(audited["date"])).days)
         return {
             "source_page": SNN_CURRENT_REPORTS_URL,
             "latest_report": latest,
             "needs_review": False,
-            "status_available": True,
-            "status_fresh": age_days <= 3,
-            "age_days": age_days,
+            "status_available": not audited.get("schedule_only", False),
             **{key: value for key, value in audited.items() if key != "sha256"},
             "pdf_sha256": actual_sha256,
             "recent_reports": reports[:6],
         }
 
-    return cached("snn_cernavoda:v2", 30 * 60, fetch)
+    result = cached("snn_cernavoda:v3", 30 * 60, fetch)
+    data = dict(result["data"])
+    if data.get("date"):
+        age = (date.today() - date.fromisoformat(data["date"])).days
+        data["age_days"] = age if age >= 0 else None
+        data["status_fresh"] = (data["status_available"] and not result["stale"]
+                                and 0 <= age <= 3)
+    return {**result, "data": data}
 
 
 # ------------------------------------------- DAHITI (altimetrie satelitară) --
@@ -3118,7 +3171,9 @@ def _hydroweb_get(url, key, raw=False, max_bytes=None):
     # infrastructură la furnizor trebuie revizuită înainte de a fi permisă.
     opener = urllib.request.build_opener(
         _SameHostRedirect(urllib.parse.urlparse(url).hostname))
-    with opener.open(req, timeout=40) as r:
+    # La indisponibilitatea catalogului rămâne timp pentru livrarea copiei
+    # marcate în fereastra de 45 s a interfeței. Activele pot fi mult mai mari.
+    with opener.open(req, timeout=40 if raw else 10) as r:
         data = _read_bounded(r, max_bytes if max_bytes is not None else MAX_TEXT_BYTES)
     return data if raw else json.loads(data)
 
@@ -3183,6 +3238,25 @@ def _select_hydroweb_features(features, max_statii):
     return [feature for _, feature in sorted(selected, key=lambda pair: pair[0], reverse=True)]
 
 
+def _hydroweb_quality(station, today, stale=False):
+    """Reevaluează vârsta la livrare, fără a rescrie istoricul stației."""
+    flags = [f for f in station.get("quality_flags", [])
+             if f not in ("observatie_veche", "data_invalida", "livrare_expirata")]
+    try:
+        age = (today - date.fromisoformat(station.get("data"))).days
+    except (TypeError, ValueError):
+        age = None
+    if age is None or age < 0:
+        flags.append("data_invalida")
+        age = None
+    elif age > HYDROWEB_MAX_AGE_DAYS:
+        flags.append("observatie_veche")
+    if stale:
+        flags.append("livrare_expirata")
+    return {**station, "vechime_zile": age, "quality_flags": flags,
+            "eligibila_detector": station.get("percentila_lunii") is not None and not flags}
+
+
 def _hydroweb_station_entry(feature, text, fetched_at=None):
     sid = feature["id"].split("@", 1)[0]
     coords = (feature.get("geometry") or {}).get("coordinates") or [None, None]
@@ -3209,13 +3283,8 @@ def _hydroweb_station_entry(feature, text, fetched_at=None):
     flags = []
     if serie:
         d, v, sig = serie[-1]
-        try:
-            age = max(0, (date.today() - date.fromisoformat(d)).days)
-        except ValueError:
-            age = None
         entry.update({"data": d, "observation_time": d, "nivel_m": v,
-                      "incertitudine_m": sig, "observatii": len(serie),
-                      "vechime_zile": age})
+                      "incertitudine_m": sig, "observatii": len(serie)})
         luna = d[5:7]
         ref = [x[1] for x in serie[:-1] if x[0][5:7] == luna]
         if len(ref) >= 5:
@@ -3226,8 +3295,6 @@ def _hydroweb_station_entry(feature, text, fetched_at=None):
             flags.append("istoric_lunar_insuficient")
         if len(serie) >= 2:
             entry["variatie_fata_de_precedenta_m"] = round(v - serie[-2][1], 2)
-        if age is None or age > HYDROWEB_MAX_AGE_DAYS:
-            flags.append("observatie_veche")
         if sig is None:
             flags.append("incertitudine_lipsa")
         elif sig > HYDROWEB_MAX_UNCERTAINTY_M:
@@ -3235,10 +3302,7 @@ def _hydroweb_station_entry(feature, text, fetched_at=None):
     else:
         flags.append("serie_lipsa")
     entry["quality_flags"] = flags
-    entry["eligibila_detector"] = bool(
-        entry.get("percentila_lunii") is not None and not flags
-    )
-    return entry
+    return _hydroweb_quality(entry, date.today())
 
 
 def hydroweb_danube(max_statii=12):
@@ -3274,8 +3338,8 @@ def hydroweb_danube(max_statii=12):
                              "quality_flags": ["eroare_citire"],
                              "eligibila_detector": False}
                 statii.append(entry)
-        if not statii:
-            raise RuntimeError("nicio stație virtuală de pe cursul principal găsită")
+        if not any(s.get("nivel_m") is not None for s in statii):
+            raise RuntimeError("nicio serie HydroWeb cu nivel măsurat")
         eligible = [s for s in statii if s.get("eligibila_detector")]
         payload = {
             "activ": True,
@@ -3300,7 +3364,13 @@ def hydroweb_danube(max_statii=12):
         daily_snapshot("hydroweb", payload)
         return payload
 
-    return cached("hydroweb:v4", 12 * 3600, fetch)
+    result = cached("hydroweb:v4", 12 * 3600, fetch)
+    today = date.today()
+    stations = [_hydroweb_quality(s, today, result["stale"]) for s in result["data"]["statii"]]
+    eligible = [s for s in stations if s["eligibila_detector"]]
+    return {**result, "data": {**result["data"], "statii": stations,
+                               "statii_eligibile": len(eligible),
+                               "segmente_eligibile": sorted({s["segment"] for s in eligible})}}
 
 
 # ---------------------- OPERA: întinderea apei, radar + optic (NASA/JPL) --
@@ -3531,6 +3601,8 @@ def opera_surface_map(kind, zone_id):
 # ---------------- Copernicus Data Space: zăpadă și umiditatea solului ------
 
 CDSE_STAC = "https://stac.dataspace.copernicus.eu/v1"
+CDSE_SFEOS = "https://stac.opensearch.dataspace.copernicus.eu/v1"
+CDSE_CUTOVER = date(2027, 1, 12)
 CDSE_BASIN_BBOX = [8, 42, 30, 50]
 CDSE_CONTEXT = {
     "snow": {
@@ -3552,79 +3624,146 @@ CDSE_CONTEXT = {
 }
 
 
-def _cdse_latest_feature(kind, spec):
-    start = (date.today() - timedelta(days=spec["lookback_days"])).isoformat()
-    end = date.today().isoformat()
+def _cdse_thumbnail(url, product):
+    _validated_https_url(url, {"thumbnails.dataspace.copernicus.eu"})
+    parts = urllib.parse.urlsplit(url)
+    allowed = {"SERVICE", "VERSION", "REQUEST", "LAYERS", "CRS", "BBOX",
+               "WIDTH", "HEIGHT", "FORMAT", "TRANSPARENT"}
+    query = urllib.parse.parse_qs(parts.query, keep_blank_values=True)
+    layers = query.get("LAYERS", [])
+    if (parts.netloc != "thumbnails.dataspace.copernicus.eu" or parts.path != "/wms"
+            or parts.fragment or not query.keys() <= allowed or len(layers) != 1
+            or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,200}", product)
+            or f"/{product}/" not in layers[0]):
+        raise RuntimeError("vizualizare CDSE necunoscută")
+    return url
+
+
+def _cdse_latest_feature(kind, spec, deadline=None):
+    today = date.today()
+    start = today - timedelta(days=spec["lookback_days"])
     query = urllib.parse.urlencode({
         "bbox": ",".join(str(v) for v in CDSE_BASIN_BBOX),
-        "datetime": f"{start}T00:00:00Z/{end}T23:59:59Z",
+        "datetime": f"{start}T00:00:00Z/{today}T23:59:59Z",
         "limit": 20,
-    }, safe=",/:" )
-    response = http_json(
-        f"{CDSE_STAC}/collections/{spec['collection']}/items?{query}", timeout=45)
-    features = response.get("features") or []
-    if not features:
-        return {"activ": False, "motiv": "nicio observație recentă în catalog"}
-    feature = max(features, key=lambda f: (f.get("properties") or {}).get("datetime") or "")
-    props = feature.get("properties") or {}
-    assets = feature.get("assets") or {}
-    thumbnail = (assets.get("thumbnail") or {}).get("href")
-    observation_time = props.get("datetime")
-    observed_day = observation_time[:10] if observation_time else None
-    age = (date.today() - date.fromisoformat(observed_day)).days if observed_day else None
-    return {
-        "activ": True, "id": feature.get("id"), "data": observed_day,
-        "observation_time": observation_time, "vechime_zile": age,
-        "collection": spec["collection"], "title": spec["title"],
-        "product_family": spec["product_family"], "role": spec["role"],
-        "thumbnail_url": thumbnail,
-        "quality_notice": spec.get("quality_notice"),
-        "provider": "Copernicus Land Monitoring Service / CDSE",
-        "parser_version": "cdse-stac-v1",
-        "access": "catalog și vizualizare publice; descărcare completă cu cont CDSE gratuit",
-    }
+    }, safe=",/:")
+    # Migrarea SFEOS din 12 ianuarie. Nu urmărim redirectări între gazde.
+    catalogs = (CDSE_SFEOS, CDSE_STAC) if today < CDSE_CUTOVER else (CDSE_STAC, CDSE_SFEOS)
+    failures = []
+    for catalog in catalogs:
+        timeout = min(8, deadline - time.monotonic()) if deadline is not None else 8
+        if timeout <= 0:
+            raise TimeoutError("bugetul de timp CDSE a expirat")
+        try:
+            response = http_json(
+                f"{catalog}/collections/{spec['collection']}/items?{query}",
+                timeout=timeout, same_host=True)
+            if (response.get("type") != "FeatureCollection" or
+                    not isinstance(response.get("features"), list)):
+                raise ValueError("format STAC necunoscut")
+            if not response["features"]:
+                continue
+            candidates = []
+            for item in response["features"]:
+                if (item.get("collection") != spec["collection"] or item.get("type") != "Feature"
+                        or not isinstance(item.get("id"), str) or not item["id"]):
+                    continue
+                stamp = item["properties"]["datetime"]
+                instant = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+                if instant.tzinfo is None:
+                    continue
+                day = instant.astimezone(timezone.utc).date()
+                if start <= day <= today:
+                    candidates.append((instant, day, item))
+            _, day, feature = max(candidates, key=lambda row: row[0])
+            thumbnail = _cdse_thumbnail(feature["assets"]["thumbnail"]["href"], feature["id"])
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError) as exc:
+            failures.append(exc)
+            continue
+        return {
+            "activ": True, "id": feature["id"], "data": day.isoformat(),
+            "observation_time": feature["properties"]["datetime"],
+            "vechime_zile": (today - day).days,
+            "catalog": catalog, "collection": spec["collection"], "title": spec["title"],
+            "product_family": spec["product_family"], "role": spec["role"],
+            "thumbnail_url": thumbnail, "quality_notice": spec.get("quality_notice"),
+            "provider": "Copernicus Land Monitoring Service / CDSE",
+            "parser_version": "cdse-stac-v2",
+            "access": "catalog și vizualizare publice; descărcare completă cu cont CDSE gratuit",
+        }
+    if failures:
+        raise failures[-1]
+    return {"activ": False, "collection": spec["collection"], "title": spec["title"],
+            "motiv": "nicio observație recentă în catalog"}
 
 
 def copernicus_land_context():
-    def fetch():
-        layers = {}
-        for kind, spec in CDSE_CONTEXT.items():
-            try:
-                layers[kind] = _cdse_latest_feature(kind, spec)
-            except Exception as exc:
-                layers[kind] = {"activ": False, "motiv": public_error(exc),
-                                "collection": spec["collection"], "title": spec["title"]}
-        if not any(v.get("activ") for v in layers.values()):
-            raise RuntimeError("niciun strat Copernicus Land nu a răspuns")
-        return {
-            "activ": any(v.get("activ") for v in layers.values()),
-            "bbox": CDSE_BASIN_BBOX, "straturi": layers,
-            "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "nota": "straturi satelitare de context; quality notice și data "
-                    "observației rămân atașate fiecărei imagini",
-        }
-    return cached("cdse:land-context:v3", 6 * 3600, fetch)
+    # Un eșec temporar pe un strat nu devine o „reușită” de șase ore
+    # împreună cu celălalt. Fiecare are propriul single-flight și backoff.
+    layers = {}
+    deadline = time.monotonic() + 32
+    for kind, spec in CDSE_CONTEXT.items():
+        def fetch(kind=kind, spec=spec):
+            layer = _cdse_latest_feature(kind, spec, deadline)
+            return {**layer, "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+
+        unavailable = {"activ": False, "collection": spec["collection"], "title": spec["title"]}
+        try:
+            result = cached(f"cdse:land-layer:v1:{kind}", 6 * 3600, fetch)
+        except Exception as exc:
+            layers[kind] = {**unavailable, "motiv": public_error(exc), "eroare": True}
+            continue
+
+        layer = {**result["data"], "stale": result["stale"], "cache_age_s": result.get("cache_age_s")}
+        if result["stale"]:
+            layer = {**unavailable, "motiv": "catalog din cache expirat", "stale": True,
+                     "cache_age_s": result.get("cache_age_s"), "fetched_at": layer.get("fetched_at")}
+        elif layer["activ"]:
+            age = (date.today() - date.fromisoformat(layer["data"])).days
+            if not 0 <= age <= spec["lookback_days"]:
+                layer = {**unavailable, "motiv": "observație expirată",
+                         "cache_age_s": result.get("cache_age_s"), "fetched_at": layer.get("fetched_at")}
+            else:
+                layer["vechime_zile"] = age
+        layers[kind] = layer
+
+    active = any(v["activ"] for v in layers.values())
+    stale = not active and any(v.get("stale") for v in layers.values())
+    if not active and not stale and any(v.get("eroare") for v in layers.values()):
+        raise RuntimeError("catalogul Copernicus Land nu a putut fi verificat")
+    payload = {
+        "activ": active, "bbox": CDSE_BASIN_BBOX, "straturi": layers,
+        "fetched_at": min((v["fetched_at"] for v in layers.values() if v.get("fetched_at")), default=None),
+        "nota": "straturi satelitare de context; quality notice și data "
+                "observației rămân atașate fiecărei imagini",
+    }
+    ages = [v["cache_age_s"] for v in layers.values() if v.get("cache_age_s") is not None]
+    return {"data": payload, "stale": stale, "cache_age_s": max(ages, default=None)}
 
 
-def copernicus_land_map(kind):
+class ProductChanged(ValueError):
+    """ID-ul cerut nu corespunde produsului din catalogul curent."""
+
+
+def copernicus_land_map(kind, product=None):
     if kind not in CDSE_CONTEXT:
         raise KeyError("strat Copernicus necunoscut")
     layer = copernicus_land_context()["data"]["straturi"][kind]
     if not layer.get("activ") or not layer.get("thumbnail_url"):
         raise RuntimeError("stratul Copernicus nu are vizualizare recentă")
-    # Serviciul public de thumbnails autorizează exact URL-ul publicat în STAC;
-    # modificarea BBOX-ului poate răspunde 403. Păstrăm imaginea europeană
-    # originală și nu pretindem că este un subset numeric al bazinului.
-    url = _validated_https_url(
-        layer["thumbnail_url"], {"thumbnails.dataspace.copernicus.eu"})
+    if product is not None and product != layer["id"]:
+        raise ProductChanged("produsul Copernicus s-a schimbat, recitiți catalogul")
+    # URL-ul oficial păstrează imaginea europeană și BBOX-ul din catalog.
+    url = _cdse_thumbnail(layer["thumbnail_url"], layer["id"])
 
     def fetch():
-        raw = http_get(url, timeout=60, binary=True)
+        raw = http_get(url, timeout=30, binary=True, same_host=True)
         if not raw.startswith(b"\x89PNG\r\n\x1a\n") or len(raw) < 500:
             raise RuntimeError("Copernicus nu a returnat o hartă PNG validă")
         return {"png_base64": base64.b64encode(raw).decode("ascii"),
                 "data": layer.get("data"), "raw_sha256": hashlib.sha256(raw).hexdigest()}
-    result = cached(f"cdse:land-map:v1:{kind}:{layer.get('data')}", 12 * 3600, fetch)
+    identity = hashlib.sha256((layer["id"] + "\n" + url).encode()).hexdigest()
+    result = cached(f"cdse:land-map:v2:{kind}:{identity}", 12 * 3600, fetch, stale_ok=False)
     return base64.b64decode(result["data"]["png_base64"])
 
 

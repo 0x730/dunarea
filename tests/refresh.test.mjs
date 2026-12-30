@@ -131,3 +131,56 @@ test('the ratio-break message follows the data', () => {
   assert.match(context.ratioBreakMessage(jump, 'sever'), /s-a schimbat recent/);
   assert.match(context.ratioBreakMessage(wave, 'normal'), /consecvent/);
 });
+
+test('SNN badge requires reviewed bytes and successful delivery', () => {
+  const block = section('const en = d.energy || {};', 'const rank = history.rank_low_to_high;');
+  for (const [review, stale, verified, fallback] of [[true, false, false], [false, true, false],
+    [false, false, true], [false, false, false, true]]) {
+    const target = {};
+    vm.runInNewContext(block, {
+      d: {stale: fallback, energy: {snn_needs_review: review, snn_stale_cache: stale, snn_pdf_sha256: 'a'.repeat(64)}},
+      $: () => target, li: (_label, value) => value,
+    });
+    assert.equal(target.innerHTML.includes('SHA-256 verificat'), verified);
+  }
+});
+
+test('missing or failed Copernicus refresh clears previous imagery and dates', async () => {
+  const block = section('// 3c. Copernicus Land', '// 3d. Catalogul');
+  const elements = {};
+  const context = vm.createContext({
+    $: id => (elements[id] ||= {removeAttribute(key) { delete this[key]; }}),
+    li: (_label, value) => value, zileRo: () => '', srcLink: () => '',
+  });
+  const render = value => {
+    context.jget = async () => { if (!value) throw new Error('offline'); return value; };
+    return vm.runInContext('(async () => {\n' + block + '\n})()', context);
+  };
+  const layer = {activ: true, data: '2026-12-29', title: 'Snow', id: 'a', thumbnail_url: 'public'};
+  for (const failure of [{straturi: {snow: {activ: false}}}, null]) {
+    await render({straturi: {snow: layer}});
+    assert.ok(elements['clms-snow-map'].src);
+    elements['clms-snow-map'].onload();
+    assert.match(elements['clms-snow-meta'].textContent, /2026-12-29/);
+    await render(failure);
+    assert.equal(elements['clms-snow-map'].src, undefined);
+    assert.doesNotMatch(elements['clms-snow-meta'].textContent, /2026-12-29/);
+  }
+});
+
+test('fallback report suppresses fresh-looking HydroWeb and GRACE inputs', () => {
+  const block = section('if (d.satelit) {', '// perechi măsurat↔model');
+  const synthesis = section('let graceTxt = "";', 'parts.push(bilTxt + graceTxt);') + 'graceTxt;';
+  for (const stale of [false, true]) {
+    const cards = [];
+    vm.runInNewContext(block, {
+      d: {stale, satelit: {poate_sustine_context: true, mediana_pct: 5}},
+      cards, sevChip: () => '', fmt1: new Intl.NumberFormat('ro-RO'),
+    });
+    assert.equal(cards[0].includes('niveluri joase în propriile serii'), !stale);
+    const text = vm.runInNewContext(synthesis, {
+      bi: {stale, grace: {luna: '2025-08', ani_comparati: 19, ani_mai_seci: 1}},
+    });
+    assert.equal(text.includes('2025-08'), !stale);
+  }
+});

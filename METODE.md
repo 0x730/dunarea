@@ -435,7 +435,23 @@ ar mări artificial „apa lipsă").
 7. **GRACE.** Se atașează dacă e disponibil; nota din sursă spune corect
    „rezoluția reală GRACE e ~300 km, semnalul se amestecă între casete vecine;
    decalaj de publicare ~1 an". Bazinul superior (76 650 km²) e la limita de
-   rezoluție a produsului.
+   rezoluție a produsului. Luna observației este reperul pentru comparații.
+   Când livrarea GRACE e expirată, valoarea rămâne în bilanț ca reper
+   istoric datat, în afara sintezei curente.
+
+### Contextul satelitar la reîmprospătare
+
+HydroWeb măsoară nivelul față de geoid. Sunt necesare cel puțin șase
+stații eligibile pe trei segmente pentru semnalul secundar. Dintre seriile
+cu istoric lunar suficient, rămân eligibile numai observațiile cu vârstă
+între 0 și 35 de zile și incertitudine de cel mult 0,25 m. O copie
+expirată exclude toate stațiile până la o livrare reușită.
+
+Hărțile Copernicus Land sunt miniaturi europene ale produselor SCE și
+SSM. Selecția folosește intersecția cu zona bazinului. Imaginea păstrează
+extinderea geografică a produsului. Nu furnizează o medie numerică pe bazin
+și nu modifică verdictul privind debitul. [Contractul de livrare](API.md#comunicate-și-surse-satelitare)
+se aplică separat fiecărui strat.
 
 ---
 

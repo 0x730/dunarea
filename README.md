@@ -41,15 +41,14 @@ Fluxul agenților, verificarea locală și predarea sursei sunt în
 
 - **Stare:** deployed
 - **Aplicație:** [https://dunarea.info](https://dunarea.info/)
-- **Release curent:** [v1.1.2](https://github.com/0x730/dunarea/tree/v1.1.2)
+- **Ultima versiune etichetată** · [v1.1.3](https://github.com/0x730/dunarea/tree/v1.1.3)
 - **Sănătate runtime:** [https://dunarea.info/api/health](https://dunarea.info/api/health)
 - **Istoric versiuni:** [CHANGELOG.md](CHANGELOG.md)
 - **Contract API:** [API.md](API.md) — unități, fus orar, prospețime, proveniență, erori
 
 Producția este livrată prin Laravel Forge pe Hetzner și protejată de Cloudflare.
-Tag-ul release-ului identifică exact codul publicat; endpoint-ul de sănătate
-întoarce aceeași versiune din fișierul `VERSION` și SHA-ul Git complet al
-checkout-ului care rulează în `buildSha`.
+În producție pot rula și corecții din Unreleased. Pentru revizia exactă
+verificați `buildSha` din `/api/health`. Câmpul `version` vine din `VERSION`.
 
 Quick Deploy rămâne dezactivat. Fluxul de release are două acțiuni explicite în
 aceeași sesiune a proprietarului: commit-ul curat este împins în GitHub, apoi
@@ -115,7 +114,9 @@ Percentila nu este atribuită măsurătorii DanubeHIS și diferența absolută d
 model și observație nu este tratată automat drept anomalie.
 Contextul național despre acumulări și restricții este preluat din ultimul
 comunicat relevant ANAR. El expiră automat după 14 zile și nu completează din
-comunicate vechi un coeficient sau un volum nepublicat. Pentru energie,
+comunicate vechi un coeficient sau un volum nepublicat. Dacă în cele 120 de zile
+verificate nu apare un comunicat relevant, rămân necunoscute atât rezervele,
+cât și eventualele restricții. Pentru energie,
 aplicația păstrează o fotografie SEN pe zi și activează comparația locală numai
 după minimum 14 zile distincte; aceste fotografii nu sunt medii zilnice și nu
 înlocuiesc seria oficială. Separat, DAMAS II furnizează consumul realizat și
@@ -230,7 +231,7 @@ dar ștergerea lui pierde snapshot-urile locale zilnice care nu pot fi refăcute
 | [hydroweb.next](https://hydroweb.next.theia-land.fr) (cheie în `data/keys/hydroweb.key`) | niveluri din altimetrie satelitară (Sentinel-3/6, SWOT) pe stații virtuale Dunăre, cu percentila proprie | la trecerea satelitului | măsurat din orbită |
 | [DAHITI](https://dahiti.dgfi.tum.de) (opțional, `DAHITI_KEY=`) | rezervă la hydroweb.next, aceleași tipuri de date | la trecerea satelitului | măsurat din orbită |
 | [NASA OPERA DSWx-S1/HLS](https://podaac.jpl.nasa.gov/dataset/OPERA_L3_DSWX-S1_V1) via GIBS | întinderea apei din radar Sentinel-1 și optic Landsat/Sentinel-2, pe trei zone de control | la trecerea satelitului | observație clasificată, **shadow** |
-| [Copernicus Land / CDSE STAC](https://stac.dataspace.copernicus.eu/v1/) | extinderea zăpezii SCE 500 m și umiditatea solului SSM 1 km, cu data produsului și quality notice | zilnic / după achiziție | observație satelitară, context |
+| [Copernicus Land / CDSE STAC](https://stac.dataspace.copernicus.eu/v1/) · [migrare SFEOS](https://dataspace.copernicus.eu/news/2026-12-9-replacement-current-stac-catalogue-api-sfeos-stac-api) | extinderea zăpezii SCE 500 m și umiditatea solului SSM 1 km, cu data produsului și buletinul de calitate | zilnic / după achiziție | observație satelitară, context |
 | [NASA Earthdata CMR](https://cmr.earthdata.nasa.gov/search/) | prospețime și acoperire pentru SWOT RiverSP, SMAP, ICESat-2 ATL13 și NISAR SME2 | după misiune | metadate publice; valori opționale |
 | [GRDC](https://portal.grdc.bafg.de) (opțional, export local în `data/grdc/`) | serii zilnice de debit măsurat; aplicația folosește explicit Ceatal Izmail, GRDC 6742900 | istoric, interval specific stației | măsurat; uz necomercial, fără redistribuirea datelor brute |
 | Gravimetrie GRACE/GRACE-FO (SAGSA via hydroweb.next; necesită `pip3 install h5py`) | anomalia apei totale din bazin (suprafață+sol+subteran), km³, din 2002 | lunar, decalaj ~1 an | măsurat din orbită |
@@ -251,7 +252,8 @@ Dunării, deci nu este folosită drept substitut pentru Ceatal. Produsele GRDC
 clasice rămân o integrare locală opțională: uz necomercial, fără redistribuirea
 fișierelor brute.
 
-Aplicația își construiește automat **arhiva locală**: un snapshot pe zi pentru
+Aplicația își construiește automat **arhiva locală**, cu cel mult o fotografie
+pe zi pentru fiecare flux disponibil. Sunt urmărite
 AFDJ, RHMZ, Hydroinfo, DanubeHIS, DanubeSTREAM, SEN, ANAR, HydroWeb, OPERA,
 avizele către navigatori, cele trei fluxuri DAMAS/OPCOM (consum, rezerve, PZU)
 și buletinele INHGA (`/api/istoric` arată stadiul).
@@ -264,6 +266,8 @@ operațional Cernavodă necunoscut invalidează rezumatul anterior și afișeaz�
 „de revizuit”; la fel și modificarea PDF-ului sub același URL. Nu păstrează o
 stare veche ca fapt curent. După trei zile fără
 o actualizare comparabilă, starea este marcată prudent ca posibil veche.
+Un anunț despre o reconectare programată nu confirmă realizarea ei.
+Consultați [verificarea surselor din 30 decembrie](ops/live-data-review-2026-12-30.md).
 
 Neintegrate, cu motivul la vedere: SHMU Slovacia (public doar niveluri, deja
 acoperite prin DanubeSTREAM), hidrologia ucraineană (fără endpoint public — a

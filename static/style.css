@@ -385,6 +385,8 @@ table.data tr:last-child td { border-bottom: none; }
   border: 1px solid var(--border); border-radius: 5px; background: #e7e9e4;
 }
 .edo-map-wrap img { width: 100%; height: 100%; display: block; object-fit: fill; }
+#cp-copernicus-land + .sat-map-grid .edo-map-wrap { aspect-ratio: 750 / 455; }
+#cp-copernicus-land + .sat-map-grid img { object-fit: contain; }
 .sat-map-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
 .sat-map-grid .sub { margin: 0 0 5px; }
 @media (max-width: 640px) { .sat-map-grid { grid-template-columns: 1fr; } }

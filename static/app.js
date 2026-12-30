@@ -1073,7 +1073,7 @@ async function renderAnomalii() {
   // 6. altimetria este o probă secundară, nu un vot de adevăr
   if (d.satelit) {
     const s = d.satelit;
-    const usable = s.poate_sustine_context && s.mediana_pct != null;
+    const usable = !d.stale && !s.delivery_stale && s.poate_sustine_context && s.mediana_pct != null;
     const sev = usable ? "info" : "atentie";
     cards.push(`<div class="card verdict">
       <h3>Altimetrie satelitară — shadow ${sevChip(sev)}</h3>
@@ -1081,8 +1081,10 @@ async function renderAnomalii() {
         ? (s.mediana_pct <= 15
           ? `Observațiile eligibile indică niveluri joase în propriile serii, ca <b>probă secundară datată</b>.`
           : `Observațiile eligibile nu indică un semnal generalizat de niveluri foarte joase.`)
+        : d.stale ? "Raportul este expirat. Acoperirea de la data calculului rămâne doar un reper istoric."
+        : s.delivery_stale ? "HydroWeb a livrat o copie expirată. Observațiile sunt excluse din evaluare."
         : `Acoperirea sau calitatea nu sunt suficiente pentru un context satelitar distribuit pe întregul curs.`}</p>
-      <div class="evi">${s.statii}/${s.statii_total} stații eligibile · ${s.statii_excluse} excluse ·
+      <div class="evi">${d.stale ? "La calcul · " : ""}${s.statii}/${s.statii_total} stații eligibile · ${s.statii_excluse} excluse ·
         ${s.segmente?.length || 0}/3 segmente${s.mediana_pct != null ? ` · mediană P${fmt1.format(s.mediana_pct)} · ${s.sub_p10} sub P10` : ""}</div>
       <p class="met">${s.metoda}. ${s.limita || ""}</p>
     </div>`);
@@ -1329,7 +1331,7 @@ async function renderBilantApa() {
         debitul este modelat, iar rezidualul amestecă evapotranspirația, zăpada și celelalte
         stocuri, captările/transferurile și erorile de estimare.`;
     })()}
-      ${d.grace ? `Apa totală stocată în casetă (GRACE, ${d.grace.luna}): anomalie ${fmt1.format(d.grace.anomalie_km3)} km³ —
+      ${d.grace ? `Apa totală stocată în casetă (GRACE, ${d.grace.luna}${d.stale || d.grace.stale ? ", cache expirat" : ""}): anomalie ${fmt1.format(d.grace.anomalie_km3)} km³ —
       include apa de suprafață, solul și subteranul, deci NU e o verigă independentă de rezidualul de mai sus.` : ""}
       ${d.consum_uman_nota}. <span class="prov prov-calculat">calculat</span> · ${d.metoda} · date până la ${d.pana_la}</p>`;
 }
@@ -1408,7 +1410,8 @@ async function renderContraProbe(afdj, portal) {
           <td class="num">${p != null ? "P" + fmt1.format(p) : "·"}</td>
           <td class="num">${(s.data || "").slice(5)} · ${quality}</td></tr>`;
       }).join("");
-      $("cp-dahiti").innerHTML = `<div class="table-scroll"><table class="data">
+      $("cp-dahiti").innerHTML = `${h.stale ? '<p class="sev sev-atentie">Cache HydroWeb expirat · observații excluse</p>' : ""}
+        <div class="table-scroll"><table class="data">
         <thead><tr><th>Stație virtuală</th><th class="num">nivel</th><th class="num">Δ cm</th><th class="num">percentila lunii</th><th class="num">data · calitate</th></tr></thead>
         <tbody>${rows}</tbody></table>
         <p class="sub m-8-0-0"><b>${h.statii_eligibile}/${ok.length}</b> observații eligibile ·
@@ -1458,6 +1461,13 @@ async function renderContraProbe(afdj, portal) {
   }
 
   // 3c. Copernicus Land — zăpadă și umiditatea solului
+  for (const kind of ["snow", "soil"]) {
+    const img = $(`clms-${kind}-map`);
+    img.onload = img.onerror = null;
+    img.hidden = true;
+    img.removeAttribute("src");
+    $(`clms-${kind}-meta`).textContent = kind === "snow" ? "zăpadă · fără hartă" : "sol · fără hartă";
+  }
   try {
     const c = await jget("/api/copernicus-land");
     const layers = c.straturi || {};
@@ -1465,13 +1475,21 @@ async function renderContraProbe(afdj, portal) {
       li(kind === "snow" ? "zăpadă" : "sol", x.activ
         ? `<b>${x.data}</b> · ${x.title} · vechime ${zileRo(x.vechime_zile)}${x.quality_notice ? ` · ${srcLink(x.quality_notice, "buletin calitate")}` : ""}`
         : `<span class="prov prov-lipsa">indisponibil</span> ${x.motiv || ""}`)).join("") +
-      li("rol", c.nota);
+      (c.stale ? li("livrare", "cache expirat · hărți retrase") : "") + li("rol", c.nota);
     [["snow", "clms-snow-meta", "clms-snow-map"],
      ["soil", "clms-soil-meta", "clms-soil-map"]].forEach(([kind, metaId, imageId]) => {
       const x = layers[kind];
-      if (!x?.activ) return;
-      $(metaId).textContent = `${x.title} · ${x.data} · thumbnail european public`;
-      $(imageId).src = `/api/copernicus-land/map?layer=${kind}`;
+      if (c.stale || !x?.activ || !x.id) return;
+      const img = $(imageId);
+      img.onload = () => {
+        img.hidden = false;
+        $(metaId).textContent = `${x.title} · ${x.data} · imagine europeană`;
+      };
+      img.onerror = () => {
+        img.hidden = true;
+        $(metaId).textContent = `${x.title} · imagine indisponibilă`;
+      };
+      img.src = `/api/copernicus-land/map?layer=${kind}&product=${encodeURIComponent(x.id)}`;
     });
   } catch (e) {
     $("cp-copernicus-land").innerHTML = li("stare", "Catalogul public Copernicus nu a răspuns acum.");
@@ -1519,7 +1537,8 @@ async function renderContraProbe(afdj, portal) {
             `${s.nume}: <b>${fmt1.format(s.anomalie_km3)} km³</b> (mai sec doar în ${s.mai_seci}/${s.ani} ani)`)
         : [];
       $("cp-grav").innerHTML = [
-        li("ultima lună publicată", `<b>${g.ultima.luna}</b>: anomalie totală <b>${fmt1.format(g.ultima.anomalie_km3)} km³</b> · mai secetos în aceeași lună doar în <b>${g.ani_mai_seci_aceeasi_luna}/${g.ani_comparati}</b> ani`),
+        ...(g.stale ? [li("livrare", '<span class="sev sev-atentie">cache expirat · context istoric</span>')] : []),
+        li("ultima lună disponibilă", `<b>${g.ultima.luna}</b>: anomalie totală <b>${fmt1.format(g.ultima.anomalie_km3)} km³</b> · mai secetos în aceeași lună doar în <b>${g.ani_mai_seci_aceeasi_luna}/${g.ani_comparati}</b> ani`),
         ...(seg.length ? [li("pe segmente de bazin", seg.join("<br>"))] : []),
         li("minimele seriei", min5.map((s) => `${s.luna}: ${fmt1.format(vTot(s))}`).join(" · ")),
         li("notă", g.nota),
@@ -1674,13 +1693,13 @@ async function renderSinteza(inhga) {
       bilTxt = `Volumele: ${volTxt} — abatere de doar ${pct}%, în marja normală.`;
     }
     let graceTxt = "";
-    if (bi.grace && bi.grace.ani_comparati > 3) {
+    if (!bi.stale && bi.grace && !bi.grace.stale && bi.grace.ani_comparati > 3) {
       const g = bi.grace;
       graceTxt = g.ani_mai_seci <= 2
-        ? ` Gravimetria satelitară indică pentru caseta orientativă a bazinului o rezervă totală <b>aproape de minimul seriei din 2002 încoace</b> (mai secetoși doar ${g.ani_mai_seci}/${g.ani_comparati} ani).`
+        ? ` În ${g.luna}, gravimetria indica pentru caseta orientativă a bazinului o rezervă totală <b>aproape de minimul seriei din 2002 încoace</b> (mai secetoși doar ${g.ani_mai_seci}/${g.ani_comparati} ani).`
         : g.ani_mai_seci <= g.ani_comparati / 2
-          ? ` Gravimetria satelitară a casetei bazinului rămâne sub media istorică (${g.ani_mai_seci}/${g.ani_comparati} ani mai secetoși).`
-          : ` Gravimetria satelitară a casetei bazinului este peste mediana istorică a aceleiași luni.`;
+          ? ` În ${g.luna}, gravimetria arăta ${g.ani_mai_seci}/${g.ani_comparati} ani mai secetoși pentru aceeași lună.`
+          : ` În ${g.luna}, gravimetria indica o valoare peste mediana istorică a aceleiași luni.`;
     }
     parts.push(bilTxt + graceTxt);
   }
@@ -1880,6 +1899,7 @@ async function renderRomania() {
   ].join("");
 
   const en = d.energy || {};
+  const snnStale = d.stale || en.snn_stale_cache;
   const reportLink = en.snn_report_url
     ? srcLink(en.snn_report_url, en.snn_report_title || "raport SNN")
     : "raport comparabil indisponibil";
@@ -1887,12 +1907,14 @@ async function renderRomania() {
     li("ultimul raport relevant", `${reportLink}${en.snn_report_date ? ` · ${en.snn_report_date}` : ""}`),
     li("Unitatea 1", en.u1 ? `<b>${en.u1}</b>` : `<span class="prov prov-lipsa">stare neverificată</span>`),
     li("Unitatea 2", en.u2 ? `<b>${en.u2}</b>` : `<span class="prov prov-lipsa">stare neverificată</span>`),
-    li("integritate PDF", en.snn_pdf_sha256
+    li("integritate PDF", en.snn_pdf_sha256 && en.snn_needs_review === false && !snnStale
       ? `<span class="sev sev-normal">SHA-256 verificat</span> · <span class="mono-hash">${en.snn_pdf_sha256.slice(0, 12)}…</span>`
       : `<span class="sev sev-info">neverificată</span>`),
     li("prospețime", en.snn_needs_review
       ? `<span class="sev sev-atentie">raport nou de revizuit</span>`
-      : en.snn_status_fresh && !en.snn_stale_cache
+      : snnStale ? '<span class="sev sev-atentie">cache expirat</span>'
+      : en.snn_schedule_only ? '<span class="sev sev-info">program anunțat · realizare neconfirmată</span>'
+      : en.snn_status_fresh
         ? `<span class="sev sev-normal">raport proaspăt și revizuit</span>`
         : `<span class="sev sev-info">starea poate fi veche</span>`),
   ].join("");
@@ -2034,7 +2056,7 @@ async function renderRomania() {
     <p><b>${energyClaim.conclusion}</b></p>
     <p class="claim-limit">${energyClaim.limit}</p>
     <ul class="check-list">
-      <li class="${en.snn_status_fresh && !en.snn_needs_review && !en.snn_stale_cache ? "ok" : "missing"}">starea unităților: ${en.snn_needs_review ? "raport SNN nou, încă nerevizuit" : en.snn_stale_cache ? "raport servit din cache expirat" : en.snn_status_fresh ? "verificată prin raportul SNN curent" : "raportul SNN poate fi vechi"}</li>
+      <li class="${en.snn_status_fresh && !en.snn_needs_review && !snnStale ? "ok" : "missing"}">starea unităților: ${en.snn_needs_review ? "raport SNN de revizuit" : snnStale ? "raport servit din cache expirat" : en.snn_schedule_only ? "program anunțat, realizare neconfirmată" : en.snn_status_fresh ? "verificată prin raportul SNN curent" : "raportul SNN poate fi vechi"}</li>
       <li class="${energyHistory.enough_for_comparison ? "ok" : "missing"}">istoric din același endpoint: ${fmtV(energyHistory.days)} / ${fmtV(energyHistory.minimum_days)} zile${energyHistory.enough_for_comparison ? " · prag minim atins, cu limita fotografiilor zilnice" : " · încă se acumulează"}</li>
       <li class="${consumptionDay.available ? "ok" : "missing"}">consum realizat/prognozat DAMAS: ${consumptionDay.available ? `${fmtV(consumptionDay.realized_intervals)}/${fmtV(consumptionDay.forecast_intervals)} intervale pentru ${consumptionDay.delivery_date}` : "indisponibil acum"}</li>
       <li class="${reserveDay.available ? "ok" : "missing"}">rezerve contractate: ${reserveDay.available ? `rezultate de achiziție integrate pentru ${reserveDay.delivery_date}; nu reprezintă marja rămasă` : "indisponibile acum"}</li>
@@ -2144,25 +2166,29 @@ async function renderRomania() {
   $("ro-tributaries").innerHTML = `${observedPanel}${forecastPanel}`;
 
   const water = d.water_resources || {};
+  const waterStale = d.stale || water.delivery_stale;
+  const waterCurrent = water.current && !waterStale;
   const reservoirs = water.reservoirs || {};
   const restrictions = water.restrictions || {};
   const waterSource = water.url
     ? srcLink(water.url, "comunicatul ANAR")
     : srcLink(safeUrl(water.management_page_url, "https://rowater.ro/activitatea-institutiei/departamente/managementul-situatiilor-de-urgenta/"), "pagina ANAR verificată");
   if (!water.available) {
-    $("ro-water-resources").innerHTML = `<div class="err-box">Contextul național ANAR nu este disponibil: ${water.reason || "nu a fost găsit un comunicat relevant"}. Nicio valoare istorică nu este relabelată drept stare curentă.</div>`;
+    $("ro-water-resources").innerHTML = `<div class="${water.status === "no_bulletin" && !waterStale ? "sub" : "err-box"}">
+      ${waterStale ? "Verificare expirată. " : ""}Context național indisponibil · ${water.reason || "nu a fost găsit un comunicat relevant"}.
+      Lipsa unui comunicat nu dovedește absența restricțiilor. ${waterSource}</div>`;
   } else {
-    const currentLabel = water.current
+    const currentLabel = waterCurrent
       ? `<span class="sev sev-normal">context curent</span>`
       : `<span class="sev sev-info">numai context istoric</span>`;
     const supply = reservoirs.sufficient_for_centralized_supply == null
       ? "neprecizat"
-      : reservoirs.sufficient_for_centralized_supply ? "declarat suficient" : "declarat insuficient / în scădere";
+      : reservoirs.sufficient_for_centralized_supply ? "declarat suficient" : "declarat insuficient";
     const drinking = restrictions.drinking_water == null
       ? "neprecizat"
       : restrictions.drinking_water ? "da" : "nu";
     $("ro-water-resources").innerHTML = `
-      <div class="chips">${currentLabel}${water.delivery_stale ? ` <span class="sev sev-atentie">livrare cache vechi</span>` : ""}</div>
+      <div class="chips">${currentLabel}${waterStale ? ` <span class="sev sev-atentie">livrare cache vechi</span>` : ""}</div>
       <ul class="facts compact-facts">
         ${li("publicat", `<b>${water.published || "–"}</b> · ${fmtV(water.age_days)} zile vechime`)}
         ${li("lacuri menționate", reservoirs.count != null ? `<b>${fmtN.format(reservoirs.count)}</b>` : "număr nepublicat")}
@@ -2173,7 +2199,7 @@ async function renderRomania() {
       </ul>
       ${(restrictions.official_statements || []).length ? `<h4>Restricții și limite declarate</h4><ul class="check-list">${restrictions.official_statements.map((statement) => `<li>${statement}</li>`).join("")}</ul>` : ""}
       <p class="sub">${waterSource} · ${water.scope || "context oficial"}<br><b>Limită:</b> ${water.limit || "nu este serie zilnică omogenă"}</p>
-      ${water.current ? "" : `<p class="threshold-warning"><b>Nu este stare curentă:</b> valorile sunt păstrate numai ca ultim context găsit.</p>`}`;
+      ${waterCurrent ? "" : `<p class="threshold-warning"><b>Nu este stare curentă:</b> valorile sunt păstrate numai ca ultim context găsit.</p>`}`;
   }
 
   const rainClaim = (d.claims || []).find((claim) => claim.key === "romania_scope");

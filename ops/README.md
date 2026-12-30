@@ -12,9 +12,10 @@ transportul Forge este `~/.forge/fc <path> [curl-args...]`.
 
 ## Agent workflow and source handoff
 
-**Resume** · [Method 0.15 and Letopiseț](method-and-letopiset-2026-12-30.md)
-records adoption. Next, check live source freshness against the upstream
-observations and ship verified data fixes under the owner's separate authority.
+**Resume** · [Live sources and delivery](live-data-review-2026-12-30.md)
+tracks the source repairs, acceptance and deployment. The preceding
+[Method 0.15 and Letopiseț record](method-and-letopiset-2026-12-30.md)
+documents adoption.
 
 [AGENTS.md](../AGENTS.md) is canonical; [CLAUDE.md](../CLAUDE.md) explicitly
 imports it. See [adoption and refresh](../docs/adoption.md) for the published

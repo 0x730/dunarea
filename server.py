@@ -72,7 +72,7 @@ def _load_build_sha(path=None):
 BUILD_SHA = _load_build_sha()
 PUBLIC_URL = "https://dunarea.info"
 PROJECT_URL = "https://github.com/0x730/dunarea"
-REPORT_SNAPSHOT_CACHE_KEY = f"api_report_snapshot:v2:{APP_VERSION}"
+REPORT_SNAPSHOT_CACHE_KEY = f"api_report_snapshot:v3:{APP_VERSION}"
 REPORT_SNAPSHOT_TTL_S = 5 * 60
 REPORT_SNAPSHOT_MAX_STALE_S = 24 * 3600
 
@@ -424,7 +424,11 @@ def api_anomalii(q):
     # Vârsta reală a raportului: sinteza din capul paginii o afișa pe cea a
     # ceasului din browser, ceea ce pretindea o prospețime pe care verdictele
     # (TTL 6 h) nu o au.
-    return {**r["data"], "stale": r["stale"], "cache_age_s": r.get("cache_age_s")}
+    out = source_payload("anomalii", r)
+    if out["stale"] and out.get("satelit"):
+        out["satelit"] = {**out["satelit"], "status": "insuficient",
+                          "poate_sustine_context": False, "report_stale": True}
+    return out
 
 
 def api_inhga_serie(q):
@@ -478,8 +482,7 @@ def api_sen_market(q):
 
 
 def api_anar_resources(q):
-    r = C.anar_water_resources()
-    return {**r["data"], "stale": r["stale"]}
+    return source_payload("anar_resurse_apa", C.anar_water_resources())
 
 
 def api_romania(q):
@@ -550,9 +553,12 @@ def api_romania(q):
 
     # Versiunea cheii urmărește schema payloadului; schimbarea ei împiedică un
     # răspuns vechi din cache să mascheze câmpuri noi după repornire.
-    result = C.cached("romania_proportionality:v17", 5 * 60, build)
-    return {**result["data"], "stale": result["stale"],
-            "cache_age_s": result.get("cache_age_s")}
+    result = C.cached("romania_proportionality:v18", 5 * 60, build)
+    out = source_payload("romania", result)
+    if out.get("water_resources"):
+        water = C.anar_at_delivery(out["water_resources"], out["stale"])
+        out = romania.update_water_delivery(out, water)
+    return out
 
 
 def api_missing_data(q):
@@ -592,11 +598,12 @@ def api_missing_data(q):
     except Exception:
         entsoe = {"activ": False}
 
-    reservoir_complete = (water.get("current") and
+    water_current = water.get("current") and not report.get("stale")
+    reservoir_complete = (water_current and
                           reservoirs.get("fill_pct") is not None and
                           reservoirs.get("volume_billion_m3") is not None)
     reservoir_status = "available" if reservoir_complete else (
-        "partial" if water.get("current") else "missing")
+        "partial" if water_current else "missing")
     sections_available = int(observed.get("sections_available") or
                              len(observed.get("sections") or []))
     # Ținta e numărul de sisteme măsurate urmărite, nu numărul (variabil) de
@@ -632,7 +639,7 @@ def api_missing_data(q):
                 "drinking_water_restrictions": (water.get("restrictions") or {}).get("drinking_water"),
             } if water.get("available") else None),
             "gap": ("comunicatul curent este util calitativ, dar câmpurile numerice nepublicate rămân lipsă"
-                    if water.get("current") else
+                    if water_current else
                     "nu există în flux un comunicat național suficient de recent"),
             "sources_checked": [
                 {"label": "ANAR — ultimul comunicat relevant", "url": water.get("url")},
@@ -803,7 +810,7 @@ def api_hydroweb(q):
     r = C.hydroweb_danube()
     if isinstance(r, dict) and not r.get("activ", True):
         return r
-    return {**r["data"], "stale": r["stale"]}
+    return source_payload("hydroweb", r)
 
 
 def api_opera(q):
@@ -821,14 +828,17 @@ def api_opera_map(q):
 
 def api_copernicus_land(q):
     r = C.copernicus_land_context()
-    return {**r["data"], "stale": r["stale"]}
+    return source_payload("copernicus_land", r)
 
 
 def api_copernicus_land_map(q):
     kind = q.get("layer", ["snow"])[0]
     if kind not in C.CDSE_CONTEXT:
         raise BadRequest("strat Copernicus necunoscut")
-    return (C.copernicus_land_map(kind), "image/png")
+    try:
+        return (C.copernicus_land_map(kind, product=q.get("product", [None])[0]), "image/png")
+    except C.ProductChanged as exc:
+        raise BadRequest(str(exc)) from exc
 
 
 def api_satellite_catalog(q):
@@ -844,7 +854,7 @@ def api_gravimetrie(q):
     r = C.hydroweb_gravimetry()
     if isinstance(r, dict) and not r.get("activ", True):
         return r
-    return {**r["data"], "stale": r["stale"]}
+    return source_payload("gravimetrie", r)
 
 
 def api_grdc(q):
@@ -853,7 +863,10 @@ def api_grdc(q):
 
 def api_bilant_apa(q):
     r = C.cached(anomalii.BUDGET_CACHE_KEY, 6 * 3600, anomalii.water_budget)
-    return {**r["data"], "stale": r["stale"]}
+    out = source_payload("bilant_apa", r)
+    if out["stale"] and out.get("grace"):
+        out["grace"] = {**out["grace"], "stale": True, "report_stale": True}
+    return out
 
 
 def _build_report_snapshot():
@@ -868,9 +881,9 @@ def _build_report_snapshot():
            "url": PUBLIC_URL,
            "project_url": PROJECT_URL,
            "sectiuni": {}}
-    for nume, fn in (("anomalii", lambda: C.cached(anomalii.REPORT_CACHE_KEY, 6 * 3600, anomalii.report)),
+    for nume, fn in (("anomalii", lambda: api_anomalii({})),
                      ("statistici", lambda: _stats_cached()),
-                     ("bilant_apa", lambda: C.cached(anomalii.BUDGET_CACHE_KEY, 6 * 3600, anomalii.water_budget)),
+                     ("bilant_apa", lambda: api_bilant_apa({})),
                      ("inhga", lambda: C.inhga_bulletin()),
                      ("inhga_afluenti_dunare", lambda: C.inhga_danube_tributaries()),
                      ("danubehis_afluenti_romania", lambda: C.danubehis_romanian_tributaries()),

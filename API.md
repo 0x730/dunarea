@@ -144,6 +144,48 @@ Taskul `inhga_archive` completează la fiecare ciclu ultimele 14 zile ale arhive
 buletinelor INHGA: o zi eșuată recent se reîncearcă după 2 h, una mai veche după
 7 zile. `ok` înseamnă că verificarea a rulat, nu că fiecare zi există la sursă.
 
+### Comunicate și surse satelitare
+
+- `/api/anar/resurse-apa` poate răspunde 200 cu `status: "no_bulletin"`,
+  `available: false`, `current: false` și `age_days: null`. Cu `stale: false`,
+  căutarea în ultimele 120 de zile a reușit, fără un comunicat național
+  relevant. O pagină plină fără rezultat sau o schemă invalidă nu confirmă
+  absența. O eroare de preluare lasă `stale: true` pe copia de rezervă
+  ori produce 502 dacă ea lipsește. Numai livrarea validă a unui comunicat
+  de cel mult 14 zile poate avea `current: true`. La citirea raportului
+  România se verifică din nou vârsta și livrarea raportului, inclusiv
+  pentru concluzia națională și registrul de date lipsă. Câmpul
+  `reservoirs.sufficient_for_centralized_supply` cere o evaluare explicită.
+  Se recunoaște doar o singură evaluare în formularea națională despre
+  principalele 40 de lacuri. O tendință, o afirmație locală sau condiționată,
+  mai multe evaluări ori o formulare nerecunoscută lasă valoarea `null`.
+- În `/api/romania.energy`, `snn_schedule_only: true` descrie un program
+  anunțat. Starea unităților rămâne neconfirmată. Un `snn_pdf_sha256`
+  poate fi și amprenta unui PDF schimbat. Verificarea cere
+  `snn_needs_review: false` și livrare fără fallback pentru sursă și raport.
+  Starea curentă necesită suplimentar un raport operațional de cel mult trei zile.
+- `/api/copernicus-land` păstrează în fiecare strat activ catalogul,
+  colecția, ID-ul și data. Ferestrele sunt de 30 de zile pentru zăpadă
+  și 45 pentru sol. Un strat fără observații recente sau servit din cache
+  expirat devine inactiv. Un eșec parțial păstrează stratul disponibil.
+  Fiecare strat are cache propriu de șase ore. După o eroare, următoarea
+  cerere poate reîncerca stratul afectat după pauza de 60 s. La nivelul
+  ansamblului, `fetched_at` și `cache_age_s` descriu cea mai veche copie
+  inclusă. Citiți și marcajele fiecărui strat.
+  La `/api/copernicus-land/map?layer=snow` sau `layer=soil` parametrul
+  opțional `product` poate fixa ID-ul returnat de catalog. Dacă produsul
+  s-a schimbat între cereri, răspunsul 400 cere recitirea catalogului.
+  O eroare la reînnoirea PNG-ului după 12 ore produce 502, fără imagine
+  de rezervă.
+- `/api/hydroweb` recalculează vârsta fiecărei stații la citire.
+  La livrare expirată, nicio stație nu este eligibilă. `/api/anomalii`
+  păstrează `satelit.delivery_stale`. `/api/gravimetrie` distinge copia
+  de rezervă de luna observației. Bilanțul expune și `grace.stale` când
+  există date GRACE. Ambele rapoarte derivate includ sursa afectată în
+  `surse_din_cache`, separat de propria lor vârstă. Un raport derivat
+  expirat marchează și `report_stale: true` în secțiunea satelitului.
+  Datele rămân istorice și sunt excluse din sinteza curentă.
+
 Reguli pentru consumatori:
 
 - **`stale: true` nu înseamnă valoare greșită**, ci valoare veche livrată
