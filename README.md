@@ -41,7 +41,7 @@ Fluxul agenților, verificarea locală și predarea sursei sunt în
 
 - **Stare:** deployed
 - **Aplicație:** [https://dunarea.info](https://dunarea.info/)
-- **Ultima versiune etichetată** · [v1.1.4](https://github.com/0x730/dunarea/tree/v1.1.4)
+- **Ultima versiune etichetată** · [v1.1.5](https://github.com/0x730/dunarea/tree/v1.1.5)
 - **Sănătate runtime:** [https://dunarea.info/api/health](https://dunarea.info/api/health)
 - **Istoric versiuni:** [CHANGELOG.md](CHANGELOG.md)
 - **Contract API:** [API.md](API.md) — unități, fus orar, prospețime, proveniență, erori

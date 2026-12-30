@@ -346,3 +346,216 @@ against v1.1.3. The full local suite exited 0 with 209 tests in 32.361 s
 and no skips. Both diff checks, label comparison and documentation checks
 exited 0 (three Markdown files, 44 links, six shell examples, no changed
 YAML). No active hooks. v1.1.4 review, delivery and readback pending.
+
+## v1.1.4 delivery
+
+Two fresh high-effort Codex reviewers independently checked staged
+SHA-256 `b853f7b0a2b2f30f25320b588f4d4caeb5a627f472db1b7881e7d5ab9c670f3c`
+against v1.1.3. Ordinary and controls findings zero. Same read-only and
+model-ID limits. A local preflight still searched the new footer for an
+escaped v1.1.3 literal (exit 1). Fixed the comparison and reran the
+preflight (exit 0). Site, GitHub workflows, process, script and jobs
+confirmed unchanged. No competing deployment.
+
+- Commit, annotated tag, atomic push and exact ref checks exited 0.
+  Clean main, tracking and peeled v1.1.4 matched
+  `d53edc6cb510b43b039a663d71b17b874ba8b3ae`, tag object
+  `993ba652313a823d1d8244be9b5865cf6a3e823f`. v1.1.3 unchanged.
+- Explicit Forge deployment **87079516** queued, deploying, finished
+  08:14:04–08:14:19 UTC. Same commit. Log showed receipt then 209 tests
+  in 4.876 s, OK. Process restarted. Active and 87078793 retained. Host
+  revision, receipt, marker, loopback and public health agreed. CSS, JS
+  and HTML matched the tag with the same edge inclusion as above.
+  Provider, host, static and health checks exited 0. Warmup true, recent
+  anomaly cache reused. The new versioned report was generated at
+  08:14:14 UTC, all 22 sections populated and both layers present.
+- Host verifier exited 0 (23 passes and same four warnings).
+  Unprivileged check of the UFW unit showed enabled, active/exited,
+  successful result (exit 0). Effective rules not independently read.
+  Backup status OK at 03:15 UTC. The existing monitor ran at 08:17 UTC
+  and reported fresh. Host hygiene healthy at 08:13 UTC.
+- Separate 390 × 844 and 1,440 × 900 Chromium runs exited 0 (45 and
+  17 s), zero horizontal overflow on all seven views, no HTTP, network
+  or JS errors. Both maps valid, four charts, dated source warnings,
+  verified SNN schedule and unavailable ANAR context as expected.
+- Fifteen public data checks exited 0. The official bulletin, series,
+  overview and report agreed on 5,000 m³/s for 29 December, confirmed
+  by another independent source read. Separately, the model series agreed
+  with the 30 December Baziaș model point at 4,394.42 m³/s. All 28 model
+  points present. Source agreement and PNG comparison exited 0. Both
+  public previews matched the publisher byte for byte. HydroWeb and GRACE
+  fell back after 10.7 s and 10.8 s. Zero of 12 altimetry stations eligible,
+  GRACE historical through August 2025.
+
+## INHGA daily archive, ICE and plan
+
+Before closing live review, comparing the previous 90 completed days found
+84 published rows. The [official index](https://www.hidro.ro/bulletin_type/diagnoza-si-prognoza-pentru-dunare/)
+contains dated titles with nonstandard links. Five expected URLs returned
+404. Three first reads timed out at 18 seconds before retrying with the
+existing 45-second per-operation budget. The [12 December bulletin](https://www.hidro.ro/bulletin/diagnoza-si-prognoza-hidrologica-pentru-dunare-la-intrarea-in-tara-si-pe-sectorul-romanesc-12-12-2026/)
+uses *Bazias* in the observation and *Baziaș* in the forecast. Only the
+forecast was recognized. All six full articles are available and contain
+observations. Recover only verifiable gaps. Keep existing measurements,
+models and forecasts separate.
+
+Clean baseline v1.1.4 above. Root owns test, output, publication, data
+refresh and deployment. The owner requested refreshed data, push and
+redeploy. Existing `connectors.inhga_bulletin` fetches the latest index
+and article and writes the daily row and short-lived cache.
+`inhga_bulletin_for` builds a fixed URL, caches a result or failure and
+honors the retry windows. `inhga_backfill` normally retries recent misses.
+They cannot resolve articles whose date is only reliable in the heading or
+retry a confirmed parser miss on demand. No new public endpoint, job,
+credential or database purge.
+
+1. Independent S4/S3 design check before widening the parser. Demonstrate
+   the misses and false attribution paths in isolated tests first.
+2. Recognize both spellings in observation, trend and forecast boundaries.
+   Resolve dated daily headings under the same verified HTTPS publisher,
+   cap lookups and verify the fetched article date. Reject ambiguity,
+   invalid dates, future or wrong-day material, wrong host and unverified
+   observations. Keep existing 30-minute and archive retry policies.
+3. Use only a bounded missing-day repair, with no overwrite of a successful
+   observation. Verify the adjusted report against the updated daily series.
+   Restore no database, edit no secret or provider configuration and send
+   no mail. Apply the same independent review, suite, Git, deployment and
+   acceptance gates above to this source update. v1.1.4 is the working
+   fallback. Stop for wrong revision, changed data outside scope or a
+   failed verification. Verify maintenance on the final running process.
+
+Independent fresh Codex design review at high effort on v1.1.4 (same
+model-ID and read-only limits) added four acceptance controls.
+
+- Use the daily title and its own link, then check the full article's
+  daily heading and date on both paths. Keep the current read to one list
+  and one article. Same-host HTTPS throughout, including redirects.
+- Normalize both spellings in observation, trend and forecast boundaries.
+  Require discharge units. Changing only a forecast must never produce
+  or alter an observation.
+- Only a genuine 404 permits alternate lookup. Share at most five fixed
+  index reads per batch, including failures. Protect measurements against
+  concurrent success and late failure. Latest-bulletin corrections remain
+  separate. Use the existing 45-second per-request timeout. Test malformed
+  dates, conflicts, failed input, replay and partial batches.
+- Site-user refresh only after matching the deployed revision, shared
+  database and local calendar date. Validate all six articles before any
+  archive write. Use an atomic missing-only write. The existing
+  `cache_put` replaces a row, so a separate check outside the transaction
+  cannot protect it. Confirm all previously measured days unchanged.
+  The existing `anomalii.report()` builds the full six-hour result. Check
+  for errors, independent `measured_vs_model()` agreement and sample counts
+  before replacing that derived cache. Verify the five-minute snapshot
+  after refresh. A successful scheduled job alone cannot establish
+  historical completeness.
+
+### Accepted scope and v1.1.5 candidate
+
+The owner accepted **84 completed days** in production. This supersedes
+the proposed manual production batch and derived-cache replacement.
+Neither was attempted. Removed the experimental explicit repair helper
+and its two batch-only tests. Keep the daily parser and protection
+against concurrent writes for ordinary refreshes. The normal schedule
+can discover a missing observation. No forced archive run, data
+substitution, manual report write or guarantee of 90 days. The source
+update follows the existing push and deployment instructions.
+
+The public index showed a previous date inside some links, a repeated
+slug and a trailing letter. Verified 100 dated titles from five pages,
+nine complete articles and the latest listing. All 82 observations
+present in both the current 90-day history and the published index
+excerpts matched. The other two recorded days, 4 and 6 October, were
+absent from those index pages and the standard URLs returned HTTP errors.
+Preserve the records. The additional observations were independently
+verified on the full articles.
+
+| Bulletin | Baziaș m³/s |
+| --- | ---: |
+| 9 October | 1,200 |
+| 2 December | 4,500 |
+| 4 December | 4,200 |
+| 10 December | 2,800 |
+| 12 December | 2,800 |
+| 27 December | 4,800 |
+
+- Initial isolated archive tests exited 1, nine tests with nine failing
+  subcases and one missing-method error. After repairs they exited 0.
+  Existing checks for the cache version and timeout call sites failed
+  (each exit 1). Updated the parsed cache expectation to v3. Count the
+  four shared readers including the two new private helper call sites,
+  retaining all five runtime requests and their 45-second timeout checks.
+- Expanded focus caught a lost decimal-comma reading (exit 1).
+  Fixed that and retested (exit 0). Both the captured replay and a
+  fresh independent six-article retrieval against temporary SQLite
+  passed (exit 0). Additional forecast boundary checks reproduced four
+  incorrect readings with an explicitly named forecast or extra whitespace
+  (exit 1). Strengthened the diagnosis stop conditions.
+- Final candidate uses the existing backfill path. Focused
+  `python3 -m unittest discover -s tests -p test_core.py` with
+  `-k InhgaArchiveTests`, `-k inhga` and `-k every_hidro` exited 0
+  individually (10, 15 and 1 checks). Temporary SQLite replay of ordinary
+  backfill twice preserved all 84 previous days, recovered the six omitted
+  days, and ended at 90 (exit 0). This is isolated proof only.
+- Eight files excluding this note have staged SHA-256
+  `11cbde984d2a2acc48783d15eee026d801fc1b76feee73daac38fbee4c1466bc`
+  against v1.1.4. Full suite exit 0 with 219 tests in 15.913 s,
+  including Node and OpenSSL, no skips. Both diff checks, label comparison
+  and document checks exited 0 (five files, 51 links, seven shell examples,
+  no changed YAML). No active hooks. Review, publication and deployment
+  pending at this checkpoint.
+
+### Daily bulletin review
+
+Independent fresh Codex ordinary and controls reviewers (high effort,
+read-only, same model limits) checked the staged diff SHA-256
+`61619bb747d956a77625e70c8ee020e7d4d99197ef6c1616022dc44c3ea4bb46`.
+Ordinary review showed a future change in the same sentence could be
+misread as the observation. Controls review reproduced another future
+clause and a downstream value. It also required rejecting conflicting
+measurements, independently suggested in ordinary review. Added eight
+failing subcases (focused exit 1), then required one diagnosis with
+recognized wording leading directly to the discharge. Missing or
+ambiguous measurements carry no trend. Both current and archive paths
+now reject the cases. No other required findings.
+
+The new tests passed but an older test caught a comma after an observation
+time and comparison to the monthly average (exit 1). Allowed that punctuation
+within the recognized phrase. Focused archive and earlier INHGA tests
+exited 0 (11 and 15). All 88 available observations in the last 90 days'
+index excerpts parsed, with 82 of 82 overlapping production values equal.
+Captured replay of the five pages and nine articles again passed through
+normal backfill in temporary SQLite (exit 0).
+
+Eight files excluding this note now have staged SHA-256
+`d5fa8be4f190424b801a0c96c9d57feb2214e8d58820c7a5f8e8d5ccceb09f8b`.
+Full suite exit 0 with 220 tests in 10.492 s, no skips. Both diff checks,
+version comparison and documentation checks exited 0 with unchanged
+counts. Re-review and release readback follow.
+
+### Final release boundary
+
+Two fresh high-effort Codex reviewers checked SHA-256
+`52c25fe46ece21c54176ed41313d8ec228e62f4bcf1e12a81eed78a7573cafc0`
+under the same limits. Both closed the earlier examples and found that
+a statement about a previous forecast could still match before the station
+name. The controls reviewer also demonstrated a downstream forecast being
+attributed to Baziaș. Require the complete station subject in the bulletin
+before counting observations. Read value and trend from that same clause.
+Limit forecast extraction to the recognized wording for the station.
+
+The new tests reproduced nine failing subcases before repair (exit 1).
+Retried focused archive and legacy INHGA tests exited 0 (13 and 15).
+All nine captured articles matched both the observed and forecast values.
+All 88 index excerpts parsed with the same 82 overlaps. Ordinary backfill
+in temporary SQLite still preserved 84 and filled six (all replays exit 0).
+Eight files excluding this note have staged SHA-256
+`703cea01f6a8b8e29539bf6cee792c610cd69a23cdc4bbd7996ef5b44bc66a4f`
+against v1.1.4. Full suite exit 0 with 222 tests in 12.618 s, no skips.
+Both diffs, version comparison and document checks exited 0, same counts.
+
+The owner requested a stop after this release. v1.1.5 is the final
+candidate. At this pre-publication checkpoint independent verification,
+remote tag, Forge deployment, receipt, public checks and maintenance remain
+separate gates. The release tag records the reviewed source. Return the
+live outcome to the owner and stop. No manual backfill, additional release,
+provider setting change, alert test, AI run or restore drill.

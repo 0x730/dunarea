@@ -69,6 +69,14 @@ codului lansat.
 - testele acoperă limitele de ștergere, dry-run-ul, release-ul activ, pragurile,
   escaladarea, re-alertarea, histerezisul și starea locală owner-only.
 
+## [v1.1.5](https://github.com/0x730/dunarea/tree/v1.1.5) — 2026-12-30
+
+- [Buletine zilnice INHGA](ops/live-data-review-2026-12-30.md#inhga-daily-archive-ice-and-plan).
+  Data vine din titlul verificat al articolului, inclusiv când adresa
+  repetă o zi anterioară. Se recunosc atât Baziaș, cât și Bazias.
+  Arhiva caută și linkul publicat când adresa obișnuită răspunde 404.
+  Un răspuns întârziat din arhivă nu mai poate șterge o măsurătoare.
+
 ## [v1.1.4](https://github.com/0x730/dunarea/tree/v1.1.4) — 2026-12-30
 
 - În pagina România, [istoricul CNE Cernavodă și debitele afluenților](ops/live-data-review-2026-12-30.md#mobile-correction-ice-and-plan)

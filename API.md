@@ -144,6 +144,13 @@ Taskul `inhga_archive` completează la fiecare ciclu ultimele 14 zile ale arhive
 buletinelor INHGA: o zi eșuată recent se reîncearcă după 2 h, una mai veche după
 7 zile. `ok` înseamnă că verificarea a rulat, nu că fiecare zi există la sursă.
 
+Pentru `/api/inhga`, data din lista oficială trebuie să coincidă cu data
+din pagina și articolul buletinului zilnic. O adresă poate conține altă
+dată. La un 404 în arhivă, pentru zilele încheiate din ultimele 90 de zile
+se caută linkul în maximum cinci pagini ale aceleiași liste, partajate pe
+durata unei rulări. În `/api/inhga/serie` apar doar debite extrase din
+diagnoză. O dată fără valoare rămâne un gol în serie.
+
 ### Comunicate și surse satelitare
 
 - `/api/anar/resurse-apa` poate răspunde 200 cu `status: "no_bulletin"`,

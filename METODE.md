@@ -163,6 +163,11 @@ distribuția istorică a acelorași ferestre în aceeași lună.
 **Date.** Debitul oficial publicat în buletinele INHGA (ultimele 90 de zile) și
 GloFAS în aceeași secțiune (Baziaș).
 
+Data buletinului este cea din titlul zilnic. Formele Baziaș, Baziaş și
+Bazias desemnează aceeași secțiune. Citim debitul din fraza de diagnoză
+cu unitatea m³/s. O cotă în metri, o prognoză sau o măsurătoare în aval
+nu poate completa un debit lipsă. Zilele fără pereche sunt omise din calcul.
+
 **Metrica.** Raportul zilnic `oficial / model`.
 
 **Fereastra testată.** Media raportului pe **ultimele 7 zile** — **exclusă** din

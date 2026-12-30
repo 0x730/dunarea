@@ -18,6 +18,7 @@ import ssl
 import struct
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -1023,7 +1024,7 @@ def pegelonline_series(uuid, param="W", days=10):
 # hidro.ro (WordPress). Extragem cifrele-cheie + textul oficial integral.
 
 INHGA_LIST = "https://www.hidro.ro/bulletin_type/diagnoza-si-prognoza-pentru-dunare/"
-INHGA_CACHE_KEY = "inhga_bulletin:v2"
+INHGA_CACHE_KEY = "inhga_bulletin:v3"
 INHGA_CACHE_TTL_S = 30 * 60
 # hidro.ro strânge mâna TLS în zeci de secunde, nu în zecimi: 9–40 s
 # măsurat la incidentul din 13.09.2026, cu TCP-ul conectat instant.
@@ -1054,53 +1055,104 @@ def _inhga_text(html):
     t = (_strip_tags(html).replace("ş", "ș").replace("ţ", "ț")
          .replace("Ş", "Ș").replace("Ţ", "Ț").replace("ȋ", "î")
          .replace("ӑ", "ă").replace("Ӑ", "Ă"))
+    t = re.sub(r"\bBazias(?=\))", "Baziaș", t, flags=re.I)
     return re.sub(r"m\s*\n\s*3\s*\n\s*/s", " m³/s", t)
 
 
-def _inhga_bazias_value(t, verb):
-    """Debitul Baziaș din fraza „Baziaș) a fost …” sau „… va fi …”.
+def _inhga_bazias_reading(text, verb):
+    """Leagă valoarea și tendința de aceeași secțiune și aceeași afirmație."""
+    # Verificăm subiectul înainte de numărare. „Debitul prognozat ... a fost”
+    # nu este diagnoză și nici nu invalidează o măsurătoare alăturată.
+    # Acceptăm și fragmente care încep direct cu numele secțiunii.
+    subject = r"Debitul la intrarea [îi]n [țt]ar[ăa] \(sec[țt]iunea "
+    anchor = rf"(?:^|(?:^|[.!?]\s+|\n\s*){subject})Baziaș\) *{verb}\b"
+    text = re.sub(r"[^\S\n]+", " ", text.strip())
+    anchors = list(re.finditer(anchor, text, re.I))
+    if len(anchors) != 1:
+        return None, None
 
-    INHGA scrie fie „a fost staționar la valoarea de 1600 m³/s”, fie, din
-    25.09.2026, direct „a fost 1600 m³/s”. Forma directă se încearcă prima.
-    „[^.]*?” ar bloca fraza la o oră (06.00) sau la mii scrise cu punct
-    (1.500), deci forma lungă e limitată pe lungime și se oprește la granița
-    frazei (punct urmat de majusculă) și la o altă ancoră Baziaș; diagnoza se
-    oprește și la „va fi”, altfel ar prelua prognoza sau un debit din aval.
-    """
-    anchor = rf"Baziaș\)\s*{verb}"
-    stop = r"Baziaș\)|(?-i:\.\s+[A-ZĂÂÎȘȚ])" + (r"|va fi" if verb == "a fost" else "")
-    m = (re.search(rf"{anchor}\s+(?:de\s+)?(\d[\d.,]*)\s*m", t, re.I)
-         or re.search(rf"{anchor}(?:(?!{stop}).){{0,180}}?(?:valoarea|valorii)"
-                      rf"\s+de\s*(\d[\d.,]*)\s*m", t, re.S | re.I))
-    return m.group(1) if m else None
+    # Recunoaștem formula publicată fără a căuta liber „valoarea de” în
+    # restul frazei. Aceasta poate aparține altei stații ori prognozei.
+    trend = r"(?:relativ )?(?P<trend>staționar|în (?:ușoară )?(?:creștere|scădere)(?: ușoară)?)"
+    if verb == "a fost":
+        context = r"(?: la ora \d{1,2}[.:]\d{2})?(?:, (?:situându-se )?sub media lunii)?"
+        wording = r"(?:,? la valoarea de|, având valoarea de|,? în jurul valorii de)"
+    else:
+        context = (r"(?: în (?:prima zi|primele (?:două|trei|patru|cinci|șase|\d+) zile)"
+                   r"(?: a intervalului| ale intervalului)?)?")
+        wording = r"(?: până)? la valoarea de"
+    flow = r"(?P<value>(?:[0-9]{1,3}\.[0-9]{3}|[0-9]{1,5})(?:,[0-9]+)?)\s*m\s*[³3]\s*/\s*s\b"
+    clause = " ".join(text[anchors[0].end():].split())
+    m = re.match(rf"(?:(?:de |la valoarea de *)?|{trend}{context}{wording} *){flow}", clause, re.I)
+    if not m:
+        return None, None
+    return m["value"], re.sub(r"^în ", "", m["trend"], flags=re.I) if m["trend"] else None
+
+
+def _inhga_issue(title):
+    normalized = " ".join(_plain_ro(title).split())
+    m = re.fullmatch(
+        r"diagnoza si prognoza hidrologica pentru dunare la intrarea in tara "
+        r"si pe sectorul romanesc [–—-] (\d{2})\.(\d{2})\.(\d{4})", normalized)
+    if not m:
+        raise ValueError("titlu zilnic INHGA necunoscut")
+    day, month, year = map(int, m.groups())
+    issue = date(year, month, day)
+    if issue > date.today():
+        raise ValueError("buletin INHGA din viitor")
+    return issue
+
+
+def _inhga_daily_index(page):
+    """Data este în titlu. Permalinkul poate repeta data de ieri."""
+    if page not in range(1, 6):
+        raise ValueError("pagină INHGA în afara arhivei recente")
+    url = INHGA_LIST if page == 1 else f"{INHGA_LIST}page/{page}/"
+    listing = http_get(url, timeout=INHGA_HTTP_TIMEOUT_S, same_host=True)
+    links = {}
+    for heading in re.findall(r'<h2\s+class="entry-title"[^>]*>(.*?)</h2>', listing, re.S | re.I):
+        link = re.fullmatch(r'\s*<a\s+href="([^"]+)"\s*>([^<]+)</a>\s*', heading, re.S | re.I)
+        if not link or not re.fullmatch(
+                r"https://www\.hidro\.ro/bulletin/(?:selecteaza-)?"
+                r"diagnoza-si-prognoza-hidrologica-pentru-dunare-[a-z0-9-]{1,168}/",
+                link[1]):
+            raise ValueError("link zilnic INHGA nevalid")
+        issue = _inhga_issue(link[2])
+        if issue in links or link[1] in links.values():
+            raise ValueError("listă zilnică INHGA ambiguă")
+        links[issue] = link[1]
+    if not links:
+        raise RuntimeError("nu găsesc buletine INHGA în listă")
+    return links
+
+
+def _inhga_daily_article(url, issue):
+    html = http_get(url, timeout=INHGA_HTTP_TIMEOUT_S, same_host=True)
+    headings = re.findall(r'<h1\b[^>]*>(.*?)</h1>', html, re.S | re.I)
+    articles = re.findall(r'<article\b[^>]*>(.*?)</article>', html, re.S | re.I)
+    if len(headings) != 1 or len(articles) != 1 or _inhga_issue(headings[0]) != issue:
+        raise ValueError("pagina INHGA nu confirmă ziua cerută")
+    titles = re.findall(r'<span\s+class="entry-title"[^>]*>(.*?)</span>',
+                        articles[0], re.S | re.I)
+    if len(titles) != 1 or _inhga_issue(titles[0]) != issue:
+        raise ValueError("articolul INHGA nu confirmă ziua cerută")
+    return articles[0]
 
 
 def inhga_bulletin():
     def fetch():
-        listing = http_get(INHGA_LIST, timeout=INHGA_HTTP_TIMEOUT_S)
-        links = re.findall(
-            r'href="(https://www\.hidro\.ro/bulletin/diagnoza[^"]*-(\d{2})-(\d{2})-(\d{4})/)"',
-            listing)
-        if not links:
-            raise RuntimeError("nu găsesc buletine INHGA în listă")
-        links.sort(key=lambda m: (m[3], m[2], m[1]), reverse=True)
-        url, dd, mm, yyyy = links[0]
-        html = http_get(url, timeout=INHGA_HTTP_TIMEOUT_S)
-        t = _inhga_text(html)
+        links = _inhga_daily_index(1)
+        issue = max(links)
+        url = links[issue]
+        t = _inhga_text(_inhga_daily_article(url, issue))
 
         def grab(pattern):
             m = re.search(pattern, t, re.S | re.I)
             return m.group(1) if m else None
 
-        debit = _inhga_bazias_value(t, "a fost")
-        # „în creștere/scădere [ușoară]” sau „staționar”; absentă dacă buletinul
-        # nu o publică (forma directă din 25.09.2026 nu are tendință).
-        trend = grab(r"Baziaș\)\s*a fost\s+(?:relativ\s+)?"
-                     r"(staționar|în\s*(?:ușoară\s+)?[^\s,]+(?:\s+ușoară)?)")
-        if trend:
-            trend = re.sub(r"^în\s*", "", trend)
+        debit, trend = _inhga_bazias_reading(t, "a fost")
         medie = grab(r"media multianuală a lunii \w+\s*\(?\s*([\d.,]+)\s*m")
-        prognoza = _inhga_bazias_value(t, "va fi")
+        prognoza, _ = _inhga_bazias_reading(t, "va fi")
 
         # paragrafele oficiale integrale (diagnoză + prognoză), fără titluri
         lines = [ln.strip() for ln in t.split("\n") if len(ln.strip()) > 60]
@@ -1115,11 +1167,11 @@ def inhga_bulletin():
 
         # ține seria zilnică la zi fără să depindă de backfill/repornire
         if _num(debit) is not None:
-            cache_put(f"inhga_day:{yyyy}-{mm}-{dd}", _num(debit), 10 ** 9)
+            cache_put(f"inhga_day:{issue}", _num(debit), 10 ** 9)
 
         return {
             "url": url,
-            "data_buletin": f"{yyyy}-{mm}-{dd}",
+            "data_buletin": issue.isoformat(),
             "debit_bazias_m3s": _num(debit),
             "tendinta": trend,
             "media_multianuala_m3s": _num(medie),
@@ -1320,7 +1372,8 @@ INHGA_DAILY = ("https://www.hidro.ro/bulletin/diagnoza-si-prognoza-hidrologica-"
 def _parse_inhga_html(html):
     # Același extractor ca buletinul curent: arhiva și ziua curentă nu au voie
     # să citească diferit aceeași pagină.
-    return _num(_inhga_bazias_value(_inhga_text(html), "a fost"))
+    debit, _ = _inhga_bazias_reading(_inhga_text(html), "a fost")
+    return _num(debit)
 
 
 def _inhga_day_due(d, hit):
@@ -1334,10 +1387,33 @@ def _inhga_day_due(d, hit):
     return not (hit and hit["age"] < (2 * 3600 if recent else 7 * 86400))
 
 
-def inhga_bulletin_for(d):
-    """Debitul oficial la Baziaș din buletinul INHGA al unei zile anume
-    (arhiva e publică, URL-ul conține data). None dacă nu există."""
-    ds = d.strftime("%d-%m-%Y")
+def _inhga_archive_read(d, pages):
+    url = INHGA_DAILY.format(d=d.strftime("%d-%m-%Y"))
+    try:
+        article = _inhga_daily_article(url, d)
+    except urllib.error.HTTPError as exc:
+        if exc.code != 404 or not 1 <= (date.today() - d).days <= 90:
+            raise
+        # Indexurile sunt comune întregului lot, inclusiv încercările eșuate.
+        for page in range(1, 6):
+            if page not in pages:
+                pages[page] = None
+                pages[page] = _inhga_daily_index(page)
+            links = pages[page]
+            if not links:
+                raise RuntimeError("index INHGA indisponibil")
+            if d in links and links[d] != url:
+                article = _inhga_daily_article(links[d], d)
+                break
+            if d >= min(links):
+                return None
+        else:
+            return None
+    return _parse_inhga_html(article)
+
+
+def inhga_bulletin_for(d, *, pages=None):
+    """Debitul oficial la Baziaș din buletinul unei zile. None dacă lipsește."""
     key = f"inhga_day:{d.isoformat()}"
     hit = cache_get(key, max_age=10 ** 9)
     if hit and hit["data"] is not None:
@@ -1345,12 +1421,19 @@ def inhga_bulletin_for(d):
     if not _inhga_day_due(d, hit):
         return None
     try:
-        html = http_get(INHGA_DAILY.format(d=ds), timeout=INHGA_HTTP_TIMEOUT_S)
-        debit = _parse_inhga_html(html)
+        debit = _inhga_archive_read(d, {} if pages is None else pages)
     except Exception:
         debit = None
-    cache_put(key, debit, 10 ** 9)
-    return debit
+    # O citire întârziată nu trebuie să înlocuiască o măsurătoare tocmai
+    # salvată de buletinul curent. Condiția se verifică în aceeași scriere.
+    with _db_lock, _db() as conn:
+        conn.execute(
+            "INSERT INTO cache(key, fetched_at, ttl, payload) VALUES(?, ?, ?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET fetched_at=excluded.fetched_at, "
+            "ttl=excluded.ttl, payload=excluded.payload WHERE cache.payload='null'",
+            (key, time.time(), 10 ** 9, json.dumps(debit)))
+        row = conn.execute("SELECT payload FROM cache WHERE key=?", (key,)).fetchone()
+        return json.loads(row[0])
 
 
 def inhga_series(days=90):
@@ -1378,10 +1461,11 @@ def inhga_backfill(days=90, pause=0.25):
     Un eșec cache-uit este un rând non-nul cu `data: None`; testul „există
     rând” îl sărea pentru totdeauna. Decizia e cea din `inhga_bulletin_for`."""
     today = date.today()
+    pages = {}
     for i in range(days + 1):
         d = today - timedelta(days=i)
         if _inhga_day_due(d, cache_get(f"inhga_day:{d.isoformat()}", max_age=10 ** 9)):
-            inhga_bulletin_for(d)
+            inhga_bulletin_for(d, pages=pages)
             time.sleep(pause)
 
 

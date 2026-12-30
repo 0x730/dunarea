@@ -1168,6 +1168,229 @@ class CacheTests(unittest.TestCase):
         self.assertEqual(oct(os.stat(C.DB_PATH).st_mode & 0o777), "0o600")
 
 
+def _inhga_fixture(ds, text, url=None):
+    title = ("Diagnoza şi prognoza hidrologică pentru Dunăre la intrarea în ţară "
+             "şi pe sectorul romanesc – " + ds.replace("-", "."))
+    url = url or C.INHGA_DAILY.format(d=ds)
+    return (f'<h2 class="entry-title"><a href="{url}">{title}</a></h2>',
+            f'<h1 class="page-title">{title}</h1>'
+            f'<article><span class="entry-title">{title}</span>{text}</article>')
+
+
+class InhgaArchiveTests(unittest.TestCase):
+    station = "Debitul la intrarea în țară (secțiunea Baziaș)"
+
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        patch = mock.patch.object(C, "DB_PATH", os.path.join(scratch.name, "archive.db"))
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.day = date.today() - timedelta(days=2)
+        self.ds = self.day.strftime("%d-%m-%Y")
+        self.key = f"inhga_day:{self.day}"
+        self.url = ("https://www.hidro.ro/bulletin/selecteaza-diagnoza-si-prognoza-"
+                    "hidrologica-pentru-dunare-la-intrarea-in-tara-duplica-01-01-2024/")
+        self.body = ("<p>Debitul la intrarea in tara (sectiunea Bazias) a fost staționar "
+                     "la valoarea de 2800 m<sup>3</sup>/s.</p>"
+                     f"<p>{self.station} va fi în scădere la valoarea de 2700 m³/s.</p>")
+        self.listing, self.article = _inhga_fixture(self.ds, self.body, self.url)
+
+    def test_irregular_slug_uses_published_title_for_date_and_body_for_observation(self):
+        old, _ = _inhga_fixture((self.day - timedelta(days=1)).strftime("%d-%m-%Y"), "")
+        with mock.patch.object(C, "http_get", side_effect=[old + self.listing, self.article]) as get:
+            data = C.inhga_bulletin()["data"]
+        self.assertEqual(get.call_args_list, [
+            mock.call(url, timeout=C.INHGA_HTTP_TIMEOUT_S, same_host=True)
+            for url in (C.INHGA_LIST, self.url)])
+        self.assertEqual(data["url"], self.url)
+        self.assertEqual(data["data_buletin"], self.day.isoformat())
+        self.assertEqual(data["tendinta"], "staționar")
+        self.assertEqual(data["debit_bazias_m3s"], 2800)
+        self.assertEqual(data["prognoza_debit_m3s"], 2700)
+        self.assertEqual(C.cache_get(self.key)["data"], 2800)
+
+    def test_measurement_requires_discharge_and_stops_before_other_claims(self):
+        for observed, forecast in (("Bazias", "Baziaș"), ("Baziaş", "Bazias")):
+            for q in (1000, 9000):
+                tail = f"<p>{forecast}) va fi la valoarea de {q} m3/s.</p>"
+                self.assertEqual(C._parse_inhga_html(
+                    f"<p>{observed}) a fost 2.800 m³/s.</p>" + tail), 2800)
+                for missing in ("indisponibil", "15 m", "1.2.3 m³/s", "2..800 m³/s",
+                                "indisponibil, prognoza fiind la valoarea de 4200 m³/s",
+                                "în scădere, apoi va  fi la valoarea de 4200 m³/s",
+                                "în scădere. În aval a atins valoarea de 999 m3/s",
+                                "în scădere, iar la Gruia a atins valoarea de 750 m3/s"):
+                    with self.subTest(observed=observed, missing=missing):
+                        self.assertIsNone(C._parse_inhga_html(
+                            f"<p>{observed}) a fost {missing}.</p>" + tail))
+        self.assertEqual(C._parse_inhga_html("Bazias) a fost 2.800,5 m³/s."), 2800.5)
+
+    def test_invalid_observation_keeps_current_day_unknown_without_writing(self):
+        body = f"<p>{self.station} a fost 15 m.</p><p>{self.station} va fi la valoarea de 2000 m³/s.</p>"
+        today = date.today().strftime("%d-%m-%Y")
+        with mock.patch.object(C, "http_get", side_effect=_inhga_fixture(today, body)):
+            bulletin = server.api_inhga({})
+        self.assertIsNone(bulletin["debit_bazias_m3s"])
+        self.assertEqual(bulletin["prognoza_debit_m3s"], 2000)
+        self.assertEqual(bulletin["observation_freshness"]["status"], "unknown")
+        self.assertIsNone(C.cache_get(f"inhga_day:{date.today()}"))
+
+    def test_forecast_downstream_and_conflicting_measurements_are_not_observations(self):
+        station = self.station.replace("Baziaș", "Bazias")
+        long = f"{station} a fost staționar la valoarea de 2800 m³/s."
+        short = f"{self.station} a fost 3100 m³/s."
+        cases = [long + " " + short, short + " " + long]
+        for value in (4200, 750):
+            for other in ("iar mâine va crește la", "urmând să ajungă mâine la",
+                          "iar debitul în secțiunea Gruia a atins"):
+                cases.append(f"{station} a fost în scădere, {other} valoarea de {value} m³/s.")
+        for body in cases:
+            with self.subTest(body=body), tempfile.TemporaryDirectory() as work, \
+                    mock.patch.object(C, "DB_PATH", os.path.join(work, "test.db")):
+                listing, article = _inhga_fixture(date.today().strftime("%d-%m-%Y"), body)
+                with mock.patch.object(C, "http_get", side_effect=[listing, article]):
+                    bulletin = server.api_inhga({})
+                self.assertIsNone(bulletin["debit_bazias_m3s"])
+                self.assertIsNone(bulletin["tendinta"])
+                self.assertEqual(bulletin["observation_freshness"]["status"], "unknown")
+                self.assertIsNone(C.cache_get(f"inhga_day:{date.today()}"))
+                with mock.patch.object(C, "http_get", return_value=_inhga_fixture(self.ds, body)[1]):
+                    self.assertIsNone(C.inhga_bulletin_for(self.day))
+                self.assertEqual(C.inhga_series(), [])
+
+    def test_forecast_subject_is_never_an_observation_or_its_trend(self):
+        actual = f"<p>{self.station} a fost în creștere la valoarea de 2800 m³/s.</p>"
+        for value in (750, 4200):
+            forecast = (f"<p>Debitul prognozat la intrarea în țară (secțiunea Bazias) "
+                        f"a fost staționar la valoarea de {value} m³/s.</p>")
+            direct = forecast.replace("staționar la valoarea de", "de")
+            for body, expected in ((direct, None), (forecast, None), (forecast + actual, 2800),
+                                   (actual + direct, 2800)):
+                with self.subTest(body=body), tempfile.TemporaryDirectory() as work, \
+                        mock.patch.object(C, "DB_PATH", os.path.join(work, "test.db")):
+                    pages = _inhga_fixture(date.today().strftime("%d-%m-%Y"), body)
+                    with mock.patch.object(C, "http_get", side_effect=pages):
+                        bulletin = server.api_inhga({})
+                    self.assertEqual(bulletin["debit_bazias_m3s"], expected)
+                    self.assertEqual(bulletin["tendinta"], "creștere" if expected else None)
+                    self.assertEqual(bulletin["observation_freshness"]["status"],
+                                     "fresh" if expected else "unknown")
+                    with mock.patch.object(C, "http_get", return_value=_inhga_fixture(self.ds, body)[1]):
+                        self.assertEqual(C.inhga_bulletin_for(self.day), expected)
+                    self.assertEqual(len(C.inhga_series()), 2 if expected else 0)
+
+    def test_forecast_is_bound_to_its_own_station_and_interval(self):
+        for phrase, expected in (
+                ("staționar, iar la Gruia va atinge valoarea de 750", None),
+                ("în scădere în primele patru zile până la valoarea de 2600", 2600),
+                ("staționar în prima zi a intervalului la valoarea de 5000", 5000),
+                ("în creștere în prima zi la valoarea de 5100", 5100)):
+            body = f"<p>{self.station} va fi {phrase} m³/s.</p>"
+            with self.subTest(phrase=phrase), mock.patch.object(
+                    C, "http_get", side_effect=_inhga_fixture(self.ds, body)), \
+                    mock.patch.object(C, "cached", side_effect=lambda k, t, fetch: {"data": fetch()}):
+                result = C.inhga_bulletin()["data"]
+                self.assertEqual(result["prognoza_debit_m3s"], expected)
+                self.assertIsNone(result["debit_bazias_m3s"])
+
+    def test_rejects_wrong_publisher_ambiguous_or_invalid_day_before_fetch(self):
+        index, _ = _inhga_fixture(self.ds, "")
+        invalid, _ = _inhga_fixture("31-02-2026", "")
+        future, _ = _inhga_fixture((date.today() + timedelta(days=2)).strftime("%d-%m-%Y"), "")
+        for listing in (self.listing.replace("www.hidro.ro", "example.org"),
+                        self.listing.replace("/bulletin/", "/monthly/"),
+                        self.listing.replace(self.url, self.url + "?other=1"),
+                        self.listing + index, invalid, future):
+            with self.subTest(listing=listing[:96]), \
+                    mock.patch.object(C, "http_get", side_effect=[listing, self.article]) as get, \
+                    mock.patch.object(C, "cached", side_effect=lambda k, t, fetch: fetch()):
+                with self.assertRaises((ValueError, RuntimeError)):
+                    C.inhga_bulletin()
+                self.assertEqual(get.call_count, 1)
+        self.assertEqual(C.inhga_series(), [])
+
+    def test_daily_redirect_must_stay_on_official_https_host(self):
+        handler = C._SameHostRedirect("www.hidro.ro")
+        req = urllib.request.Request(C.INHGA_LIST)
+        for dest in ("https://example.org/bulletin/", "http://www.hidro.ro/bulletin/"):
+            with self.assertRaises(urllib.error.HTTPError):
+                handler.redirect_request(req, None, 302, "redirect", {}, dest)
+
+    def test_wrong_date_or_conflicting_headings_cannot_write_a_measurement(self):
+        ds = (self.day - timedelta(days=1)).strftime("%d.%m.%Y")
+        for count in (1, 2):
+            wrong = self.article.replace(self.ds.replace("-", "."), ds, count)
+            with mock.patch.object(C, "http_get", side_effect=[self.listing, wrong]), \
+                    mock.patch.object(C, "cached", side_effect=lambda k, t, fetch: fetch()):
+                with self.assertRaises((ValueError, RuntimeError)):
+                    C.inhga_bulletin()
+            with mock.patch.object(C, "http_get", return_value=wrong) as get, \
+                    mock.patch.object(C, "cache_get", return_value=None):
+                self.assertIsNone(C.inhga_bulletin_for(self.day))
+                self.assertEqual(get.call_count, 1)
+            self.assertEqual(C.inhga_series(), [])
+
+    def test_wrong_day_alternative_is_rejected_and_non_404_does_not_scan(self):
+        for n, code in enumerate((404, 429, 503)):
+            exc = urllib.error.HTTPError(C.INHGA_LIST, code, "absent", {}, None)
+            wrong = _inhga_fixture((self.day - timedelta(days=1)).strftime("%d-%m-%Y"),
+                                   self.body)[1]
+            with mock.patch.object(C, "http_get", side_effect=[exc, self.listing, wrong]) as get:
+                self.assertIsNone(C.inhga_bulletin_for(self.day - timedelta(days=n)))
+                self.assertEqual(get.call_count, 3 if code == 404 else 1)
+        self.assertEqual(C.inhga_series(), [])
+
+    def test_canonical_404_uses_index_and_rechecks_full_article(self):
+        def publisher(url, **kwargs):
+            if url == C.INHGA_DAILY.format(d=self.ds):
+                raise urllib.error.HTTPError(url, 404, "absent", {}, None)
+            if url == self.url:
+                return self.article
+            return self.listing
+
+        with mock.patch.object(C, "http_get", side_effect=publisher) as get:
+            self.assertEqual(C.inhga_bulletin_for(self.day), 2800)
+        self.assertIn(self.url, [call.args[0] for call in get.call_args_list])
+        self.assertTrue(all(call.kwargs == {"timeout": C.INHGA_HTTP_TIMEOUT_S, "same_host": True}
+                            for call in get.call_args_list))
+
+    def test_batch_index_lookups_are_bounded_including_failed_pages(self):
+        for failure in (False, True):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as work, \
+                    mock.patch.object(C, "DB_PATH", os.path.join(work, "archive.db")):
+                def publisher(url, **kwargs):
+                    if url.startswith(C.INHGA_LIST):
+                        if failure:
+                            raise TimeoutError
+                        return self.listing
+                    raise urllib.error.HTTPError(url, 404, "absent", {}, None)
+
+                with mock.patch.object(C, "http_get", side_effect=publisher) as get:
+                    C.inhga_backfill(days=10, pause=0)
+                indexes = [call.args[0] for call in get.call_args_list
+                           if call.args[0].startswith(C.INHGA_LIST)]
+                self.assertIn(C.INHGA_LIST, indexes)
+                self.assertLessEqual(len(indexes), 5)
+                self.assertEqual(len(indexes), len(set(indexes)))
+                self.assertEqual(C.inhga_series(), [])
+
+    def test_late_archive_failure_or_success_preserves_concurrent_measurement(self):
+        for n, result in enumerate((TimeoutError(), self.article)):
+            day = self.day - timedelta(days=n)
+            key = f"inhga_day:{day}"
+
+            def upstream(url, **kwargs):
+                C.cache_put(key, 3300, 10 ** 9)
+                if isinstance(result, Exception):
+                    raise result
+                return _inhga_fixture(day.strftime("%d-%m-%Y"), self.body)[1]
+
+            with mock.patch.object(C, "http_get", side_effect=upstream) as get:
+                C.inhga_bulletin_for(day)
+                self.assertEqual(get.call_count, 1)
+            self.assertEqual(C.cache_get(key)["data"], 3300)
+
 class ConnectorTests(unittest.TestCase):
     @staticmethod
     def danubehis_chart(points):
@@ -1422,10 +1645,7 @@ class ConnectorTests(unittest.TestCase):
         "lunilor septembrie (3800 m<sup>3</sup>/s) şi octombrie (3900 m<sup>3</sup>/s).</p>")
 
     def _current_inhga(self, page, day="25-09-2026"):
-        listing = (f'<a href="https://www.hidro.ro/bulletin/diagnoza-si-prognoza-'
-                   f'hidrologica-pentru-dunare-la-intrarea-in-tara-si-pe-sectorul-'
-                   f'romanesc-{day}/">buletin</a>')
-        responses = iter([listing, page])
+        responses = iter(_inhga_fixture(day, page))
 
         def uncached(key, ttl, fetch_fn, stale_ok=True):
             return {"data": fetch_fn(), "stale": False, "cache_age_s": 0}
@@ -1616,10 +1836,9 @@ class ConnectorTests(unittest.TestCase):
         implicit = inspect.signature(C.http_get).parameters["timeout"].default
         self.assertGreater(C.INHGA_HTTP_TIMEOUT_S, implicit)
 
-        bulletin_list = ('<a href="https://www.hidro.ro/bulletin/'
-                         'diagnoza-dunare-12-09-2026/">buletin</a>')
         bulletin = ("<p>Debitul la intrarea în țară (secțiunea Baziaș) a fost "
                     "în scădere, având valoarea de 1.300 m³/s.</p>")
+        bulletin_list, bulletin = _inhga_fixture("12-09-2026", bulletin)
         monthly_list = ('<article><h2 class="entry-title">'
                         '<a href="https://www.hidro.ro/monthly">'
                         'Prognoza hidrologică lunară</a></h2></article>')
@@ -1651,7 +1870,8 @@ class ConnectorTests(unittest.TestCase):
                 mock.patch.object(C, "http_get",
                                   side_effect=serving(monthly_list, monthly)):
             C.inhga_danube_tributaries()
-        with mock.patch.object(C, "cache_get", return_value=None), \
+        with mock.patch.object(C, "DB_PATH", ":memory:"), \
+                mock.patch.object(C, "cache_get", return_value=None), \
                 mock.patch.object(C, "cache_put"), \
                 mock.patch.object(C, "http_get", side_effect=serving(bulletin)):
             C.inhga_bulletin_for(date(2026, 9, 12))
@@ -1664,9 +1884,9 @@ class ConnectorTests(unittest.TestCase):
         # Un sit hidro.ro adăugat mai târziu nu are voie să cadă tăcut înapoi
         # pe bugetul implicit: îl prindem în sursă, nu doar pe cele trei căi
         # exersate mai sus.
-        budgeted = 0
+        budgeted = []
         for fn in ast.walk(ast.parse(inspect.getsource(C))):
-            if not (isinstance(fn, ast.FunctionDef) and fn.name.startswith("inhga_")):
+            if not (isinstance(fn, ast.FunctionDef) and fn.name.lstrip("_").startswith("inhga_")):
                 continue
             for call in ast.walk(fn):
                 if not (isinstance(call, ast.Call)
@@ -1675,8 +1895,11 @@ class ConnectorTests(unittest.TestCase):
                 budget = next((kw.value for kw in call.keywords if kw.arg == "timeout"), None)
                 self.assertIsInstance(budget, ast.Name, f"{fn.name}: buget implicit")
                 self.assertEqual(budget.id, "INHGA_HTTP_TIMEOUT_S")
-                budgeted += 1
-        self.assertEqual(budgeted, 5)
+                budgeted.append(fn.name)
+        # Aceleași cinci cereri de mai sus. Buletinul curent și arhiva
+        # folosesc acum același cititor pentru articolele zilnice.
+        self.assertCountEqual(budgeted, ["_inhga_daily_index", "_inhga_daily_article",
+                                         "inhga_danube_tributaries", "inhga_danube_tributaries"])
 
     def test_hydroweb_redirect_preserves_key_only_on_the_exact_host(self):
         handler = C._SameHostRedirect("hydroweb.next.theia-land.fr")
@@ -1802,15 +2025,10 @@ class ConnectorTests(unittest.TestCase):
             out = C.inhga_bulletin()
 
         self.assertEqual(out, cached)
-        self.assertEqual(cache.call_args.args[0], "inhga_bulletin:v2")
+        self.assertEqual(cache.call_args.args[0], "inhga_bulletin:v3")
         self.assertEqual(cache.call_args.args[1], 30 * 60)
 
     def test_inhga_bulletin_replaces_all_fields_and_official_text_on_new_issue(self):
-        def listing(ds):
-            return (f'<a href="https://www.hidro.ro/bulletin/diagnoza-si-prognoza-'
-                    f'hidrologica-pentru-dunare-la-intrarea-in-tara-si-pe-sectorul-'
-                    f'romanesc-{ds}/">buletin</a>')
-
         page_04 = (
             "<p>Debitul la intrarea în țară (secțiunea Baziaș) a fost în scădere "
             "la valoarea de 1.450 m³/s, sub media multianuală a lunii august "
@@ -1824,8 +2042,8 @@ class ConnectorTests(unittest.TestCase):
             "va fi în creștere ușoară în prima zi până la valoarea de 1.575 m³/s, "
             "apoi staționar până la sfârșitul intervalului.</p>")
 
-        responses = iter([listing("04-08-2026"), page_04,
-                          listing("05-08-2026"), page_05])
+        responses = iter([*_inhga_fixture("04-08-2026", page_04),
+                          *_inhga_fixture("05-08-2026", page_05)])
 
         def uncached(key, ttl, fetch_fn, stale_ok=True):
             return {"data": fetch_fn(), "stale": False, "cache_age_s": 0}
